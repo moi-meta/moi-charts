@@ -1,0 +1,6 @@
+(import (chezscheme) (moi-charts scale))
+(assert (equal? (series '() 1) '()))
+(assert (equal? (series '(0 0) 1) '(0 0)))
+(assert (equal? (series '(2 4) 1/2) '(1/4 1/2)))
+(assert (equal? (series '(1 2) 3) '(1/2 1)))
+(assert (guard (e [else #t]) (series '(-1) 0) #f))
