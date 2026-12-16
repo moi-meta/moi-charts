@@ -4,18 +4,30 @@ Animate bar, line and sparkline charts with a shared numeric scale.
 
 This preview has an experimental API. Pin its full prerelease version.
 
-Requires moi 0.34.0 or later in 0.x. Supports Windows x64, Android ARM64 and Android x86_64. Uses public moi libraries with no native plugins, permissions or external dependencies.
+This Scheme package uses public moi libraries. It adds no native plugin or permissions.
+
+**[0.1.0-preview.1](https://github.com/moi-meta/moi-charts/releases/tag/v0.1.0-preview.1)** · [moi SDK](https://github.com/moi-meta/moi#installation) 0.34.0 or later in the 0.x series
+
+**Targets** Windows x64, Android ARM64 and Android x86-64
+
+## Use in a project
+
+Run from the directory containing `moi.json`.
 
 ```sh
 moi add moi-charts@0.1.0-preview.1
 ```
 
 ```scheme
-(import (prefix (moi-charts) chart/))
-(chart/bars '(4 7 3 8) panel #x229974 progress)
+(import moi-charts:charts)
+
+(defn draw-week [panel progress]
+  (charts/bars '(4 7 3 8) panel #x229974 progress))
 ```
 
 Call `bars`, `line` or `sparkline` inside a canvas painter. Supply a list of nonnegative finite numbers, a layout bounds rectangle, a canvas paint and animation progress. `series` normalizes heights to the largest value with a zero baseline. Supply progress 1 for reduced motion. The host app provides labels and accessibility summaries. This preview draws straight segments without axes, tooltips or negative scales.
+
+See [Report](https://github.com/moi-meta/moi/blob/main/tests/ecosystem/main.moi) for a working example.
 
 ## Development
 
