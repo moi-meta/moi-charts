@@ -6,16 +6,18 @@ This preview has an experimental API. Pin its full prerelease version.
 
 This Scheme package uses public moi libraries. It adds no native plugin or permissions.
 
-**[0.1.0-preview.1](https://github.com/moi-meta/moi-charts/releases/tag/v0.1.0-preview.1)** · [moi SDK](https://github.com/moi-meta/moi#installation) 0.34.0 or later in the 0.x series
+**[0.1.0-preview.2](https://github.com/moi-meta/moi-charts/releases/tag/v0.1.0-preview.2)** · [moi SDK](https://github.com/moi-meta/moi#installation) 0.71.0 or later in the 0.x series
 
 **Targets** Windows x64, Android ARM64 and Android x86-64
+
+The [editor metadata](moi-editor.json) ships with this version. Run `moi deps .` in your project to load it in VS Code and Zed. For an older SDK, keep the [previous release](https://github.com/moi-meta/moi-charts/releases/tag/v0.1.0-preview.1).
 
 ## Use in a project
 
 Run from the directory containing `moi.json`.
 
 ```sh
-moi add moi-charts@0.1.0-preview.1
+moi add moi-charts@0.1.0-preview.2
 ```
 
 ```scheme

@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "libraries": {
+    "moi-charts/scale": {
+      "series": {
+        "summary": "Scale nonnegative finite values by their maximum and progress from 0 to 1.",
+        "returns": "A list of normalized heights.",
+        "example": "(@ '(2 4 1) 1)"
+      }
+    },
+    "moi-charts": {
+      "bars": {
+        "summary": "Paint nonnegative samples as bars inside layout bounds. Animate progress from 0 to 1.",
+        "returns": "Draws into the current canvas.",
+        "example": "(@ samples area #x22aa99 progress)"
+      },
+      "line": {
+        "summary": "Draw a line through normalized samples inside layout bounds. Supply at least two values.",
+        "returns": "Draws into the current canvas.",
+        "example": "(@ samples area #x22aa99 1)"
+      },
+      "sparkline": {
+        "signatures": [
+          [
+            "values",
+            "area",
+            "paint",
+            "progress"
+          ]
+        ],
+        "summary": "Draw a compact line chart. Progress animates the sample heights from 0 to 1.",
+        "returns": "Draws into the current canvas.",
+        "example": "(@ samples area #x22aa99 progress)"
+      }
+    }
+  }
+}
