@@ -1,12 +1,12 @@
 # moi-charts
 
+Use [moi-charts 0.1.0-preview.3](https://github.com/moi-meta/moi-charts/tree/v0.1.0-preview.3) with [moi 0.85](https://github.com/moi-meta/moi/blob/v0.85.0/docs/sdk-upgrades.md). The catalog also admits 1.0.0-rc.1, 1.0.0-rc.2 and stable 1.0.x. For an older SDK, keep [0.1.0-preview.2](https://github.com/moi-meta/moi-charts/tree/v0.1.0-preview.2) and its original pins.
+
 Animate bar, line and sparkline charts with a shared numeric scale.
 
 This preview has an experimental API. Pin its full prerelease version.
 
 This Scheme package uses public moi libraries. It adds no native plugin or permissions.
-
-**[0.1.0-preview.2](https://github.com/moi-meta/moi-charts/releases/tag/v0.1.0-preview.2)** · [moi SDK](https://github.com/moi-meta/moi#installation) 0.71.0 or later in the 0.x series
 
 **Targets** Windows x64, Android ARM64 and Android x86-64
 
@@ -17,7 +17,7 @@ The [editor metadata](moi-editor.json) ships with this version. Run `moi deps .`
 Run from the directory containing `moi.json`.
 
 ```sh
-moi add moi-charts@0.1.0-preview.2
+moi add moi-charts@0.1.0-preview.3
 ```
 
 ```scheme
