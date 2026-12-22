@@ -1,6 +1,6 @@
 # moi-charts
 
-**0.1.0-preview.5** for moi 2.0.0-beta.1 · [API reference](https://moi-meta.github.io/moi/v2.0.0-beta.1/#moi-charts@0.1.0-preview.5) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts@0.1.0-preview.5) · [For moi 1.1](https://github.com/moi-meta/moi-charts/tree/v0.1.0-preview.4)
+**0.1.0-preview.5** for moi 2.0.0 · [API reference](https://moi-meta.github.io/moi/v2.0.0/#moi-charts@0.1.0-preview.5) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts@0.1.0-preview.5) · [For moi 1.1](https://github.com/moi-meta/moi-charts/tree/v0.1.0-preview.4)
 
 Animate bar, line and sparkline charts with a shared numeric scale.
 
@@ -33,7 +33,7 @@ See [Report](https://github.com/moi-meta/moi/blob/main/tests/ecosystem/main.moi)
 
 ## Development
 
-For the host checks, use [moi 2.0.0-beta.1](https://github.com/moi-meta/moi/blob/v2.0.0-beta.1/docs/testing.md#testing-an-app). Run `scheme --libdirs "src;../moi/scheme" --script tests/check.ss` from this repository beside a moi checkout. On Unix use a colon between directories. Build a deterministic archive with `moi publish . --output out`. The [MIT license](LICENSE) covers this package.
+For the host checks, use [moi 2.0.0](https://github.com/moi-meta/moi/blob/v2.0.0/docs/testing.md#testing-an-app). Run `scheme --libdirs "src;../moi/scheme" --script tests/check.ss` from this repository beside a moi checkout. On Unix use a colon between directories. Build a deterministic archive with `moi publish . --output out`. The [MIT license](LICENSE) covers this package.
 
 ## Public API
 
@@ -45,10 +45,10 @@ Select a call for its parameters, return value, examples and source. For local h
 
 | Call | Purpose |
 | --- | --- |
-| [`(charts/bars values area paint progress)`](https://moi-meta.github.io/moi/v2.0.0-beta.1/#moi-charts@0.1.0-preview.5/bars) | Paint nonnegative samples as bars inside layout bounds. Animate progress from 0 to 1. |
-| [`(charts/line values area paint progress)`](https://moi-meta.github.io/moi/v2.0.0-beta.1/#moi-charts@0.1.0-preview.5/line) | Draw a line through normalized samples inside layout bounds. Supply at least two values. |
-| [`(charts/series values progress)`](https://moi-meta.github.io/moi/v2.0.0-beta.1/#moi-charts@0.1.0-preview.5/series) | Scale nonnegative finite values by their maximum and progress from 0 to 1. |
-| [`(charts/sparkline values area paint progress)`](https://moi-meta.github.io/moi/v2.0.0-beta.1/#moi-charts@0.1.0-preview.5/sparkline) | Draw a compact line chart. Progress animates the sample heights from 0 to 1. |
+| [`(charts/bars values area paint progress)`](https://moi-meta.github.io/moi/v2.0.0/#moi-charts@0.1.0-preview.5/bars) | Paint nonnegative samples as bars inside layout bounds. Animate progress from 0 to 1. |
+| [`(charts/line values area paint progress)`](https://moi-meta.github.io/moi/v2.0.0/#moi-charts@0.1.0-preview.5/line) | Draw a line through normalized samples inside layout bounds. Supply at least two values. |
+| [`(charts/series values progress)`](https://moi-meta.github.io/moi/v2.0.0/#moi-charts@0.1.0-preview.5/series) | Scale nonnegative finite values by their maximum and progress from 0 to 1. |
+| [`(charts/sparkline values area paint progress)`](https://moi-meta.github.io/moi/v2.0.0/#moi-charts@0.1.0-preview.5/sparkline) | Draw a compact line chart. Progress animates the sample heights from 0 to 1. |
 
 ### `moi-charts/scale`
 
@@ -56,4 +56,4 @@ Select a call for its parameters, return value, examples and source. For local h
 
 | Call | Purpose |
 | --- | --- |
-| [`(scale/series values progress)`](https://moi-meta.github.io/moi/v2.0.0-beta.1/#moi-charts@0.1.0-preview.5/scale/series) | Scale nonnegative finite values by their maximum and progress from 0 to 1. |
+| [`(scale/series values progress)`](https://moi-meta.github.io/moi/v2.0.0/#moi-charts@0.1.0-preview.5/scale/series) | Scale nonnegative finite values by their maximum and progress from 0 to 1. |
