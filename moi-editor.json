@@ -1,23 +1,72 @@
 {
-  "schema": 1,
+  "schema": 2,
   "libraries": {
     "moi-charts/scale": {
       "series": {
         "summary": "Scale nonnegative finite values by their maximum and progress from 0 to 1.",
         "returns": "A list of normalized heights.",
-        "example": "(@ '(2 4 1) 1)"
+        "example": "(@ '(2 4 1) 1)",
+        "parameters": {
+          "values": {
+            "type": "list",
+            "description": "Finite nonnegative samples in display order."
+          },
+          "progress": {
+            "type": "real",
+            "description": "Animation fraction between zero and one."
+          }
+        },
+        "since": "0.1.0-preview.1"
       }
     },
     "moi-charts": {
       "bars": {
         "summary": "Paint nonnegative samples as bars inside layout bounds. Animate progress from 0 to 1.",
         "returns": "Draws into the current canvas.",
-        "example": "(@ samples area #x22aa99 progress)"
+        "example": "(@ samples area #x22aa99 progress)",
+        "parameters": {
+          "values": {
+            "type": "list",
+            "description": "Finite nonnegative samples in display order."
+          },
+          "area": {
+            "type": "region",
+            "description": "Logical layout bounds for the chart."
+          },
+          "paint": {
+            "type": "color",
+            "description": "Drawing color."
+          },
+          "progress": {
+            "type": "real",
+            "description": "Animation fraction between zero and one."
+          }
+        },
+        "since": "0.1.0-preview.1"
       },
       "line": {
         "summary": "Draw a line through normalized samples inside layout bounds. Supply at least two values.",
         "returns": "Draws into the current canvas.",
-        "example": "(@ samples area #x22aa99 1)"
+        "example": "(@ samples area #x22aa99 1)",
+        "parameters": {
+          "values": {
+            "type": "list",
+            "description": "Finite nonnegative samples in display order."
+          },
+          "area": {
+            "type": "region",
+            "description": "Logical layout bounds for the chart."
+          },
+          "paint": {
+            "type": "color",
+            "description": "Drawing color."
+          },
+          "progress": {
+            "type": "real",
+            "description": "Animation fraction between zero and one."
+          }
+        },
+        "since": "0.1.0-preview.1"
       },
       "sparkline": {
         "signatures": [
@@ -30,7 +79,26 @@
         ],
         "summary": "Draw a compact line chart. Progress animates the sample heights from 0 to 1.",
         "returns": "Draws into the current canvas.",
-        "example": "(@ samples area #x22aa99 progress)"
+        "example": "(@ samples area #x22aa99 progress)",
+        "parameters": {
+          "values": {
+            "type": "list",
+            "description": "Finite nonnegative samples in display order."
+          },
+          "area": {
+            "type": "region",
+            "description": "Logical layout bounds for the chart."
+          },
+          "paint": {
+            "type": "color",
+            "description": "Drawing color."
+          },
+          "progress": {
+            "type": "real",
+            "description": "Animation fraction between zero and one."
+          }
+        },
+        "since": "0.1.0-preview.1"
       }
     }
   }

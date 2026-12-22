@@ -1,6 +1,6 @@
 # moi-charts
 
-Use [moi-charts 0.1.0-preview.3](https://github.com/moi-meta/moi-charts/tree/v0.1.0-preview.3) with [moi 0.85](https://github.com/moi-meta/moi/blob/v0.85.0/docs/sdk-upgrades.md). The catalog also admits 1.0.0-rc.1, 1.0.0-rc.2 and stable 1.0.x. For an older SDK, keep [0.1.0-preview.2](https://github.com/moi-meta/moi-charts/tree/v0.1.0-preview.2) and its original pins.
+**0.1.0-preview.4** for moi 1.1 · [API reference](https://moi-meta.github.io/moi/v1.1.0/#moi-charts@0.1.0-preview.4) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts@0.1.0-preview.4) · [For moi 1.0.x](https://github.com/moi-meta/moi-charts/tree/v0.1.0-preview.3)
 
 Animate bar, line and sparkline charts with a shared numeric scale.
 
@@ -10,14 +10,14 @@ This Scheme package uses public moi libraries. It adds no native plugin or permi
 
 **Targets** Windows x64, Android ARM64 and Android x86-64
 
-The [editor metadata](moi-editor.json) ships with this version. Run `moi deps .` in your project to load it in VS Code and Zed. For an older SDK, keep the [previous release](https://github.com/moi-meta/moi-charts/releases/tag/v0.1.0-preview.1).
+The [editor metadata](moi-editor.json) ships with this version. Run `moi deps .` in your project to load it in VS Code and Zed.
 
 ## Use in a project
 
 Run from the directory containing `moi.json`.
 
 ```sh
-moi add moi-charts@0.1.0-preview.3
+moi add moi-charts@0.1.0-preview.4
 ```
 
 ```scheme
@@ -34,3 +34,26 @@ See [Report](https://github.com/moi-meta/moi/blob/main/tests/ecosystem/main.moi)
 ## Development
 
 For the host checks, use [moi 0.61.0 or later](https://github.com/moi-meta/moi/blob/main/docs/testing.md#testing-an-app). Run `scheme --libdirs "src;../moi/scheme" --script tests/check.ss` from this repository beside a moi checkout. On Unix use a colon between directories. Build a deterministic archive with `moi publish . --output out`. The [MIT license](LICENSE) covers this package.
+
+## Public API
+
+Select a call for its parameters, return value, examples and source. For local help use `moi api list moi-charts`.
+
+### `moi-charts`
+
+`(import moi-charts:charts)`
+
+| Call | Purpose |
+| --- | --- |
+| [`(charts/bars values area paint progress)`](https://moi-meta.github.io/moi/v1.1.0/#moi-charts@0.1.0-preview.4/bars) | Paint nonnegative samples as bars inside layout bounds. Animate progress from 0 to 1. |
+| [`(charts/line values area paint progress)`](https://moi-meta.github.io/moi/v1.1.0/#moi-charts@0.1.0-preview.4/line) | Draw a line through normalized samples inside layout bounds. Supply at least two values. |
+| [`(charts/series values progress)`](https://moi-meta.github.io/moi/v1.1.0/#moi-charts@0.1.0-preview.4/series) | Scale nonnegative finite values by their maximum and progress from 0 to 1. |
+| [`(charts/sparkline values area paint progress)`](https://moi-meta.github.io/moi/v1.1.0/#moi-charts@0.1.0-preview.4/sparkline) | Draw a compact line chart. Progress animates the sample heights from 0 to 1. |
+
+### `moi-charts/scale`
+
+`(import moi-charts/scale:scale)`
+
+| Call | Purpose |
+| --- | --- |
+| [`(scale/series values progress)`](https://moi-meta.github.io/moi/v1.1.0/#moi-charts@0.1.0-preview.4/scale/series) | Scale nonnegative finite values by their maximum and progress from 0 to 1. |
