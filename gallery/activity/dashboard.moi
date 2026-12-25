@@ -1,5 +1,6 @@
 (library (activity dashboard)
-  (export initial reduce dashboard light?)
+  (export initial reduce dashboard light? playing?
+    interval selection selected-time)
   (import
     moi/view
     moi/theme
@@ -7,7 +8,8 @@
     moi/motion
     moi/layout
     moi/canvas
-    moi-charts:charts)
+    moi-charts:charts
+    moi-charts/scale)
 
   ;; Three weeks of illustrative data. Distances are in hundredths of a km.
   (def days '("Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun"))
@@ -34,15 +36,50 @@
     .time 840
     .pulse #f
     .energy #f
+    .limits '(0 2160)
+    .mark #f
+    .playing #f
+    .end #f
+    .beats #f
+    .rates #f
+    .overview #f
   })
   (defn light? [s] s.light)
+  (defn playing? [s] s.playing)
+  (defn selected-time [s] s.time)
+  (defn domain [s] (if s.end (list (- s.end 600) s.end) '(0 2160)))
+  (defn interval [s] s.limits)
+  (defn span [s] (- (cadr s.limits) (car s.limits)))
+  (defn selection [s]
+    (and s.mark (list (min s.mark s.time) (max s.mark s.time))))
+  (defn magnify [s k from to]
+    (let [factor (min (/ (span s) (if s.dense 40 180)) k)]
+      (State-update s {.playing #f .limits (scale/pinch (domain s) s.limits factor from to)})))
+  (defn focus-time [s]
+    (ramp (/ (- s.time (car s.limits)) (span s))))
+  (defn reset-run [s]
+    (State-update s {.mark #f .playing #f .beats #f .rates #f .end #f .limits '(0 2160)}))
   (defevent handle [s event]
     (on :details [open?]
-      => (State-update s {.expanded open?}))
+      => (State-update (reset-run s) {.expanded open?}))
     (on :density [dense]
-      => (State-update s {.dense dense .time (if dense s.time (* 60 (div (+ s.time 30) 60)))}))
+      => (State-update (reset-run s) {.dense dense .time (if dense s.time (* 60 (div (+ s.time 30) 60)))}))
     (on :pin [seconds]
-      => (State-update s {.time seconds}))
+      => (State-update s {.time seconds .playing #f}))
+    (on :zoom [k from to] => (magnify s k from to))
+    (on :step [k] => (magnify s k (focus-time s) (focus-time s)))
+    (on :range [] => (State-update s {.mark (and (not s.mark) s.time) .playing #f}))
+    (on :reset [] => (reset-run s))
+    (on :pan [delta]
+      => (State-update s {.limits (scale/pan (domain s) s.limits delta) .playing #f}))
+    (on :replay []
+      => (cond
+           (when s.playing => (State-update s {.playing #f}))
+           (when (and s.end (< s.end 2160)) => (follow s s.end s.beats s.rates))
+           (else => (start-replay s))))
+    (on :timer [:sample _]
+      when s.playing
+      => (advance-stream s))
     (on :pick [i]
       => (State-update s {.day i .detail #f}))
     (on :inspect [i detail]
@@ -247,56 +284,149 @@
         (format "07:~2,'0d:~2,'0d" (div t 60) (mod t 60)))))
   (defn burn [value]
     (format "~a.~a" (div (* value 10) 10) (mod (* value 10) 10)))
+  ;; Replay a fixed workout at 20× speed. Keep only the last ten minutes.
+  (defn push-reading [s history seconds heart]
+    (let [p (reading seconds (+ (* 7 s.week) s.day) heart)]
+      (scale/append-sample history seconds (cadr p))))
+  (defn follow [s t beats rates]
+    (State-update s {.playing (< t 2160) .dense #t .end t .time t
+      .beats beats .rates rates .mark #f .limits (list (- t 600) t)}))
+  (defn start-replay [s]
+    (defn samples [heart]
+      (fold-left (fn [ring i] (push-reading s ring (* i 5) heart)) (scale/stream 121) (iota 121)))
+    (follow s 600 (samples #t) (samples #f)))
+  (defn advance-stream [s]
+    (let [t (+ s.end 5)]
+      (follow s t (push-reading s s.beats t #t) (push-reading s s.rates t #f))))
   (defn session [s heart]
     (let* [accent (if heart (coral s) (blue s))
         seed (+ (* 7 s.week) s.day)
         interval (if s.dense 5 60)
-        times (iota (+ 1 (div 2160 interval)))
-        points (map (fn [i] (reading (* i interval) seed heart)) times)
+        points (if s.end
+          (scale/stream-samples (if heart s.beats s.rates))
+          (map (fn [i] (reading (* i interval) seed heart)) (iota (+ 1 (div 2160 interval)))))
         curve (charts/dataset (if heart "Heart rate" "Energy") accent points
           (if s.dense :linear :monotone))
         values (if heart (charts/axis 80 185 3 number->string) (charts/axis 0 15 3 burn))
         style (colors s accent (if heart
             (fn [x] (format "~a bpm" x)) (fn [x] (string-append (burn x) " kcal/min"))))]
-      (charts/plot (list curve) (charts/axis 0 2160 6 stamp) values :auto style)))
+      (charts/plot (list curve) (charts/axis (car (domain s)) (cadr (domain s)) 6 stamp) values :auto style)))
   (defn prepare [s]
-    (State-update s {.pulse (session s #t) .energy (session s #f)}))
+    (let* [d (domain s) from (car d) step (/ (- (cadr d) from) 36)
+        seed (+ (* 7 s.week) s.day)
+        preview (map (fn [i] (- (cadr (reading (+ from (* step i)) seed #t)) 80)) (iota 37))]
+      (State-update s {.pulse (session s #t) .energy (session s #f) .overview preview})))
   (def initial (prepare (State-new {})))
   (defn reduce [s event]
-    (let [next (handle s event)]
-      (if (and (= s.day next.day) (= s.week next.week)
-          (eq? s.dense next.dense) (eq? s.light next.light))
-        next (prepare next))))
+    (let* [next (handle s event)
+        fresh (or (not (= s.day next.day)) (not (= s.week next.week))
+          (not (eq? s.dense next.dense)) (not (eq? s.light next.light)) (not (eqv? s.end next.end)))
+        state (if fresh (prepare next) next)
+        moved (or fresh (not (equal? s.limits next.limits)) (not (eq? s.expanded next.expanded)))]
+      (if (or moved (not (equal? (selection s) (selection next))))
+        (State-update state {.pulse (guided state #t state.pulse moved)
+          .energy (guided state #f state.energy moved)})
+        state)))
   (defn pin [x] (list :pin x))
+  (defn chart-theme [s]
+    (theme/scale-text (if s.light theme/day theme/night) (system/text-scale)))
+  (defn zoom [k a b] (list :zoom k a b))
+  (defn guided [s heart base moved]
+    (let* [window (if moved (charts/viewport base (car s.limits) (cadr s.limits)) base)
+        mark (selection s)
+        guide (if heart (charts/reference-line 160 "160 bpm" (coral s))
+          (charts/annotation 960 "Recovery" (blue s)))]
+      (charts/with-guides window
+        (if (not s.expanded) '()
+          (if (and mark (< (car mark) (cadr mark)))
+            (list (charts/highlight (car mark) (cadr mark) "Selected interval" (lime s)) guide)
+            (list guide))))))
   (defview measurement [s heart w h]
-    (view/stack (if heart :heart :energy) :start :start
-      (backdrop s)
-      (at 9 6 (- w 18) (- h 12)
-        (if heart
-          (charts/timeline :pulse "Heart rate" s.pulse s.time pin (list :burn))
-          (charts/timeline :burn "Energy burn" s.energy s.time pin (list :pulse))))))
+    (let* [plot (if heart s.pulse s.energy)
+        width (- w 18)
+        chart (if heart
+          (charts/timeline :pulse "Heart rate" plot s.time pin (list :burn))
+          (charts/timeline :burn "Energy burn" plot s.time pin (list :pulse)))]
+      (view/stack (if heart :heart :energy) :start :start
+        (backdrop s)
+        (at 9 6 width (- h 12)
+          (if s.expanded (charts/pinchable plot width (chart-theme s) :ltr zoom chart) chart)))))
   (defview action [s key title message active]
     (view/paint-local [tree node w h] (view/button key title message)
       (let [background (if active (lime s) (surface s))]
         (rect 0 0 w h 15 background)
         (cue tree node w h s)
         (word (* .5 w) (* .5 h) 15 title bold (if (eq? (view/interaction tree node) :focus) (ink s) (if active (surface s) (ink s))) .5))))
+  (defview zoom-key [s plus]
+    (view/paint-local [tree node w h]
+      (view/button (if plus :in :out) (if plus "Zoom in" "Zoom out")
+        (list :step (if plus 2 1/2)))
+      (rect 0 0 w h 15 (surface s))
+      (cue tree node w h s)
+      (rect 14 21 16 2 1 (ink s))
+      (when plus (rect 21 14 2 16 1 (ink s)))))
+  (defview move-window [s]
+    (let* [d (domain s) full (- (cadr d) (car d)) width (span s)
+        travel (- full width) start (- (car s.limits) (car d))
+        position (if (positive? travel) (exact (round (* 1000 (/ start travel)))) 0)]
+      (view/paint-local [tree node w h]
+        (view/disabled (zero? travel)
+          (view/accessible-description (format "~a to ~a" (stamp (car s.limits)) (stamp (cadr s.limits)))
+            (view/slider :pan "Pan time window" position 0 1000 1
+              (fn [value] (list :pan (- (* travel (/ value 1000)) start))))))
+        (let* [len (max 12 (* (- w 12) (/ width full)))
+            x (+ 6 (* (- w 12 len) (/ position 1000)))]
+          (rect 0 0 w 44 14 (surface s))
+          (cue tree node w h s)
+          (canvas/with ([opacity .75])
+            (charts/line s.overview (layout/bounds 8 9 (- w 16) 26) (mint s) 1))
+          (when (positive? travel)
+            (canvas/with ([opacity .21]) (rect x 5 len 34 8 (mint s)))
+            (rect x 11 3 22 1.5 (mint s))
+            (rect (+ x len -3) 11 3 22 1.5 (mint s)))))))
+  (defn summary [s]
+    (let [pair (selection s)]
+      (cond
+        (when (and pair (= s.mark s.time)) => "Pick a second reading")
+        (when pair => (format "~a – ~a" (stamp (car pair)) (stamp (cadr pair))))
+        (when s.playing => "Replay  ·  20×")
+        (when s.end => "Replay paused")
+        (else => (format "~a – ~a" (stamp (car s.limits)) (stamp (cadr s.limits)))))))
+  (defview tools [s w phone]
+    (let* [gap (if phone 4 8) action-width (if phone 58 86)
+        start (+ 88 (* 2 gap)) remaining (- w start (* 2 (+ action-width gap)))
+        last-x (- w action-width)]
+      (view/stack :controls :start :start
+        (at 0 0 44 44 (zoom-key s #f))
+        (at (+ 44 gap) 0 44 44 (zoom-key s #t))
+        (at start 0 remaining 44 (move-window s))
+        (at (- last-x gap action-width) 0 action-width 44
+          (action s :range (if s.mark "Clear" "Range") '(range) s.mark))
+        (at last-x 0 action-width 44 (action s :reset "Reset" '(reset) #f)))))
   (defview details [s w height gap]
-    (let* [phone (< w 660) top (if phone 146 112)
-        card (max (if phone 220 252) (* 184 (system/text-scale)) (* .5 (- height top gap 20)))
+    (let* [phone (< w 660) top (if phone 194 146)
+        card (max (if phone 215 240) (* 184 (system/text-scale)) (* .5 (- height top gap 20)))
         content (+ top (* 2 card) gap 18)
-        mode-x (if phone 0 (- w 250)) mode-y (if phone 88 30) bw (if phone (* .5 (- w 8)) 121)]
+        mode-x (if phone 0 (- w 364)) mode-y (if phone 80 22)
+        bw (if phone (/ (- w 12) 3) 117)
+        caption (summary s)]
       (view/on-back '(details #f)
         (view/scroll-view :detail-scroll
           (view/size w content
             (view/stack :run :start :start
-              (at 0 (if phone 19 30) (if phone 75 110) 44 (action s :back "Back" '(details #f) #f))
-              (at (if phone 90 132) (if phone 9 18) (if phone (- w 91) (- w 390)) 70
+              (at 0 (if phone 17 22) (if phone 65 96) 44 (action s :back "Back" '(details #f) #f))
+              (at (if phone 79 116) (if phone 7 11) (if phone (- w 79) (- w 488)) 67
                 (art :name (fn [width h]
-                    (word 0 19 (if phone 23 29) "Morning run" bold (ink s) 0)
-                    (word 0 49 15 (format "~a · 36 min" (date s)) regular (muted s) 0))))
-              (at mode-x mode-y bw 44 (action s :minute "Every minute" '(density #f) (not s.dense)))
-              (at (+ mode-x bw 8) mode-y bw 44 (action s :seconds "Every 5 sec" '(density #t) s.dense))
+                    (word 0 18 (if phone 22 27) "Morning run" bold (ink s) 0)
+                    (word 0 47 15 caption regular (if s.mark (lime s) (muted s)) 0))))
+              (at mode-x mode-y bw 44
+                (action s :minute (if phone "1 min" "Every minute") '(density #f) (not s.dense)))
+              (at (+ mode-x bw 6) mode-y bw 44
+                (action s :seconds (if phone "5 sec" "Every 5 sec") '(density #t) (and s.dense (not s.end))))
+              (at (+ mode-x (* 2 (+ bw 6))) mode-y bw 44
+                (action s :replay (if s.playing "Pause" (if (and s.end (< s.end 2160)) "Resume" "Replay"))
+                  '(replay) s.end))
+              (at 0 (- top 58) w 44 (tools s w phone))
               (at 0 top w card (measurement s #t w card))
               (at 0 (+ top card gap) w card (measurement s #f w card))))))))
   (defview dashboard [s viewport safe]
@@ -315,7 +445,7 @@
       (view/stack :scene :start :start
         (art :page (fn [sw sh] (rect 0 0 sw sh 0 (page s))))
         (at (+ (layout/x safe) left) (layout/y safe) w height
-          (view/themed (theme/scale-text (if s.light theme/day theme/night) (system/text-scale))
+          (view/themed (chart-theme s)
             (if s.expanded
               (details s w height gap)
               (view/scroll-view :scroll
