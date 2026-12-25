@@ -162,7 +162,7 @@
       },
       "palette": {
         "summary": "Customize the chart palette and number formatting without changing the enclosing theme.",
-        "returns": "A palette for trend, stacked-bars and gauge.",
+        "returns": "A palette for trend, columns, stacked-bars and gauge.",
         "example": "(@ #x151622 #xffffff #xa7adc0 #xc6fa55 (fn [n] (format \"~a km\" n)))",
         "signatures": [
           [
@@ -385,6 +385,62 @@
           }
         },
         "since": "0.1.0"
+      },
+      "columns": {
+        "summary": "Compare nonnegative amounts from zero as rounded columns. Drag, tap or step with the keyboard to select a sample.",
+        "returns": "A view with a slider for two or more points. Empty and single series are read-only.",
+        "example": "(@ :steps \"Steps\" '(\"Mon\" \"Tue\" \"Wed\") '(3410 7280 5490) 1 (fn [i] (list :pick i)))",
+        "signatures": [
+          [
+            "key",
+            "name",
+            "labels",
+            "values",
+            "selected",
+            "change"
+          ],
+          [
+            "key",
+            "name",
+            "labels",
+            "values",
+            "selected",
+            "change",
+            "style"
+          ]
+        ],
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Stable view key, unique among siblings."
+          },
+          "name": {
+            "type": "string",
+            "description": "Nonempty accessible chart or series name."
+          },
+          "labels": {
+            "type": "list",
+            "description": "One nonempty string per sample in display order."
+          },
+          "values": {
+            "type": "list",
+            "description": "Finite nonnegative values in label order. An all-zero series stays at zero."
+          },
+          "selected": {
+            "type": "integer",
+            "description": "Zero-based sample index. Use 0 for an empty chart."
+          },
+          "change": {
+            "type": "procedure",
+            "description": "Accepts one exact index and returns the selection event. Update your model on receipt."
+          },
+          "style": {
+            "type": "palette",
+            "description": "Colors, number formatter and font from palette.",
+            "default": "dark surface and lime accent"
+          }
+        },
+        "since": "0.2.0"
       }
     }
   }

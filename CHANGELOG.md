@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+The interactive chart update moves to the 0.2 line. The signed 0.1.0 release and all preview pins remain available.
+
+- Use `columns` for one series of nonnegative values. It takes the same arguments as `trend`, uses the accent color and starts at zero. The accessible readout announces the value once.
+- Switch between the curve and columns in Motion without losing the selected day. The gauge, totals and training chart follow the same selection.
+- Upgrade from a preview or 0.1.0 with `moi update moi-charts@0.2.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json`. The 0.1.0 API stays available.
+
 ## 0.1.0
 
 First stable package release for moi 2.4.0. Use the public registry with the 2.4.0 SDK.

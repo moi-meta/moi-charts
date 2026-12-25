@@ -1,6 +1,6 @@
 (library (moi-charts)
   (export bars line sparkline series area
-          trend layer stacked-bars gauge palette)
+          trend columns layer stacked-bars gauge palette)
   (import (chezscheme) (moi-charts scale)
           (prefix (moi canvas) canvas/) (prefix (moi layout) layout/)
           (prefix (moi view) view/) (prefix (moi motion) motion/))
@@ -216,7 +216,7 @@
     (make-band name color (list->vector values)))
   (define flow (motion/tween .28 'ease-out))
   (define channels (list->vector (map (lambda (i) (gensym "bar")) (iota 64))))
-  (define (stack-view key name labels layers selected change style)
+  (define (stack-view key name labels layers selected change style single?)
     (define n (length labels))
     (define (value b i) (vector-ref (band-samples b) i))
     (check-input 'stacked-bars name labels n selected change style)
@@ -228,7 +228,7 @@
            [count (* n (length layers))]
            [smooth? (<= count (vector-length channels))]
            [total (if (= n 0) "" (formatted style (list-ref totals selected)))]
-           [describe (if (= n 0) ""
+           [describe (if (or single? (= n 0)) total
                          (apply string-append total
                            (map (lambda (b)
                                   (string-append ", " (band-name b) " "
@@ -250,27 +250,41 @@
         (inspector key name (list->vector labels) selected change style total describe
           (lambda (node w h x-at index active)
             (let* ([span (- h 72)] [bottom (- h 32)] [step (/ (- w 32) (max 1 (- n 1)))]
-                   [bar (min 17 (* .44 step))] [guide (colors-muted style)])
+                   [bar (if single? (min 26 (* .54 step)) (min 17 (* .44 step)))]
+                   [guide (colors-muted style)])
               (do ([i 0 (+ i 1)]) ((= i n))
                 (let* ([x (x-at i)] [left (- x (* .5 bar))]
-                       [strength (max 0 (- 1 (abs (- i index))))])
-                  (canvas/with ([opacity (+ .10 (* strength (if (eq? active 'idle) .09 .20)))])
-                    (tile left 40 bar span (* .5 bar) guide))
-                  (canvas/with ([opacity (+ .83 (* .17 strength))])
+                       [strength (max 0 (- 1 (abs (- i index))))]
+                       ;; Composite the solid track once. Translucent triangles
+                       ;; can double-blend along a shared edge in software.
+                       [track (mix (colors-surface style) guide
+                                (+ .10 (* strength (if (eq? active 'idle) .09 .20))))])
+                  (tile left 40 bar span (* .5 bar) track)
+                  (let ([opacity (+ .83 (* .17 strength))])
                     (let loop ([bs layers] [j i] [y bottom])
                       (unless (null? bs)
                         (let* ([b (car bs)]
                                [level (if smooth? (view/animated node (vector-ref channels j)) (ratio b i))]
                                [size (* span level)] [top (- y size)]
                                [gap (if (= y bottom) 0 (min (* size .1) 2))])
-                          (tile left top bar (- size gap) (if (null? (cdr bs)) 7 2) (band-color b))
+                          (tile left top bar (- size gap)
+                            (cond [single? (* .5 bar)] [(null? (cdr bs)) 7] [else 2])
+                            (mix track (band-color b) opacity))
                           (loop (cdr bs) (+ j n) top)))))))))))))
   (define stacked-bars
     (case-lambda
       [(key name labels layers selected change)
-       (stack-view key name labels layers selected change night)]
+       (stack-view key name labels layers selected change night #f)]
       [(key name labels layers selected change style)
-       (stack-view key name labels layers selected change style)]))
+       (stack-view key name labels layers selected change style #f)]))
+  (define columns
+    (case-lambda
+      [(key name labels values selected change)
+       (columns key name labels values selected change night)]
+      [(key name labels values selected change style)
+       (unless (colors? style) (error 'columns "expected a chart palette"))
+       (stack-view key name labels (list (layer name (colors-accent style) values))
+                   selected change style #t)]))
 
   ;; Draw a semicircular band with a single consistent radius, including
   ;; the round caps. Short sweeps use an endpoint disk until the band has

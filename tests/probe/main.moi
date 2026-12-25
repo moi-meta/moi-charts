@@ -16,6 +16,8 @@
   (charts/trend :trend "Change" days '(-4 2 0 3 2) index pick))
 (defview stack [index]
   (charts/stacked-bars :time "Minutes" days groups index pick))
+(defview columns [index]
+  (charts/columns :time "Minutes" days minutes index pick))
 
 (test "Charts are controlled sliders including pointer capture and RTL"
   (for-each
@@ -31,7 +33,14 @@
         (screen/send! t '(down 16 70 .3))
         (expect (screen/send! t '(up 16 70 .4)) => '(pick 4))
         (expect (screen/send! t '(key right)) => '(pick 1))))
-    (list trend stack)))
+    (list trend stack columns)))
+
+(test "A single series announces each value once and starts at zero"
+  (let [t (screen/mount (columns 1) 300 180)]
+    (expect (view/node-description (screen/node t :time)) => "Tue, 0")
+    (screen/render! t (columns 2) 300 180)
+    (expect (view/node-description (screen/node t :time)) => "Wed, 42"))
+  (expect-raises error? (charts/columns :negative "Time" '("Mon") '(-1) 0 pick)))
 
 (test "Readouts include totals, layer values and accessible progress"
   (let [t (screen/mount (stack 2) 300 180)]

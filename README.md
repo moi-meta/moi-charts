@@ -1,6 +1,6 @@
 # moi-charts
 
-**0.1.0** for [moi 2.4](https://github.com/moi-meta/moi/releases/tag/v2.4.0) · [API reference](https://moi-meta.github.io/moi/v2.4.0/#moi-charts@0.1.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.1.0) · [Release notes](CHANGELOG.md)
+**0.2.0** for [moi 2.4](https://github.com/moi-meta/moi/releases/tag/v2.4.0) · [API reference](https://moi-meta.github.io/moi/v2.4.0/#moi-charts@0.2.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.2.0) · [Release notes](CHANGELOG.md)
 
 Scrub a line to explore a week, compare stacked activity totals and follow a daily goal. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
@@ -11,10 +11,10 @@ Scrub a line to explore a week, compare stacked activity totals and follow a dai
 Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.4.0 predates this release.
 
 ```sh
-moi add moi-charts@0.1.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@0.2.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
-Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
+Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or 0.1.0 project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
 
 **Targets** Windows x64, Linux x64, macOS Apple silicon and Intel, Android ARM64 and x86-64. macOS follows the SDK's preview status.
 
@@ -84,12 +84,13 @@ Import `moi-charts:charts` for the views and drawing procedures.
 | Call | Behavior |
 | --- | --- |
 | `(charts/trend key name labels values selected change [style])` | Smooth signed samples fitted to their range. The curve stays between adjacent values. Flat series use the center line. |
+| `(charts/columns key name labels values selected change [style])` | Compare one nonnegative series against zero. The palette controls the column color and readout. |
 | `(charts/stacked-bars key name labels layers selected change [style])` | Compare parts and totals on a zero baseline. Zero-height segments disappear. |
 | `(charts/layer name color values)` | Name one series, assign its RGB color and snapshot its amounts. |
 | `(charts/gauge key name value goal [style])` | Animated progress from zero to a positive target. The arc stops at 100% and the readout keeps the actual amount. |
 | `(charts/palette surface ink muted accent formatter [font])` | Customize one chart or share a palette. |
 
-For both interactive charts, `selected` is a zero-based index. Use 0 for an empty list. Empty and single-point charts are read-only. Multiple points expose a slider. The selection follows horizontal drags, keyboard steps, Home and End. Right-to-left layouts reverse the plot and input directions together. Vertical swipes still scroll the enclosing page. Callbacks return an app event. Avoid launching an expensive operation on every index change.
+For all three interactive charts, `selected` is a zero-based index. Use 0 for an empty list. Empty and single-point charts are read-only. Multiple points expose a slider. The selection follows horizontal drags, keyboard steps, Home and End. Right-to-left layouts reverse the plot and input directions together. Vertical swipes still scroll the enclosing page. Callbacks return an app event. Avoid launching an expensive operation on every index change.
 
 ### Canvas painters
 
@@ -107,7 +108,7 @@ Use `(import moi-charts/scale)` for pure host calculations. `scale/series` is th
 
 ## Try Motion
 
-Clone this repository and run the [gallery](gallery/main.moi) with moi 2.4.0. Select a day, toggle a legend item, change weeks and switch between light and dark. The gallery uses illustrative data and the [Outfit font license](gallery/assets/fonts/outfit-OFL.txt). Only the package code and metadata ship in the ZIP.
+Clone this repository and run the [gallery](gallery/main.moi) with moi 2.4.0. Select a day, switch between the curve and columns on the distance card, toggle a legend item, change weeks and switch between light and dark. The gallery uses illustrative data and the [Outfit font license](gallery/assets/fonts/outfit-OFL.txt). Only the package code and metadata ship in the ZIP.
 
 ```sh
 moi deps gallery
