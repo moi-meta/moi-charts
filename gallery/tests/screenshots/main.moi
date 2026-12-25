@@ -1,6 +1,8 @@
 (import
   (open moi/test)
   moi/view
+  moi/theme
+  moi-charts:charts
   moi/layout
   moi/test/screen
   (open activity/dashboard))
@@ -179,4 +181,27 @@
       (let [report (reduce initial (list :report id))]
         (render name report 1120 794 1)
         (render (string-append name "-phone") (reduce report '(mode)) 320 1100 1)))
-    (iota 5) '("nutrition" "fitness" "pace" "recovery" "zones")))
+    (iota 6) '("nutrition" "fitness" "pace" "recovery" "zones" "volume")))
+
+(test "Volume displays real months and the custom effort readout follows keyboard selection"
+  (def box (layout/bounds 0 0 1120 794))
+  (def start (reduce initial '(report 5)))
+  (def t (screen/mount (dashboard start box box) 1120 794))
+  (expect (view/node-description (screen/node t :primary)) => "Jan   Run 52 km")
+  (expect (view/node-name (screen/node t :effort)) => "1s   Power 780 W")
+  (screen/render! t (dashboard (reduce start '(observe secondary "Power" 2)) box box) 1120 794)
+  (expect (view/node-name (screen/node t :effort)) => "1m   Power 415 W"))
+
+(test "Large localized axis labels and mirrored marks stay inside their chart"
+  (def categories '("فروردین" "اردیبهشت" "خرداد" "تیر" "مرداد" "شهریور"))
+  (def plot
+    (view/themed (theme/scale-text theme/night 1.6)
+      (view/direction :rtl
+        (charts/chart :rtl
+          (charts/title "Distance")
+          (charts/x-axis (charts/category-scale categories))
+          (charts/y-axis :left (charts/linear-scale 6))
+          (charts/line-series "km" '(5 14 12 23 19 29)
+            (charts/line-style 3 8 4) (charts/point-shape :diamond 4)
+            (charts/gradient #x54edb0 #x1a1d29))))))
+  (screen/check-screenshot "rtl-large" plot 320 320 1 0 #f 1))

@@ -444,13 +444,14 @@
               (at 0 (- top 58) w 44 (tools s w phone))
               (at 0 top w card (measurement s #t w card))
               (at 0 (+ top card gap) w card (measurement s #f w card))))))))
-  ;; The same declarative controls drive all five reports. Each plot keeps
+  ;; The same declarative controls drive all six reports. Each plot keeps
   ;; its own series identity, hidden entries and selection in the model.
-  (def topics '("Nutrition" "Fitness" "Pace" "Recovery" "Zones"))
-  (def headings '("Daily fuel" "Fitness profile" "Run performance" "Sleep & recovery" "Heart rate zones"))
-  (def highlights '("2,160 kcal" "88 / 100" "11.8 km/h" "7 h 42 min" "36 minutes"))
+  (def topics '("Nutrition" "Fitness" "Pace" "Recovery" "Zones" "Volume"))
+  (def headings '("Daily fuel" "Fitness profile" "Run performance" "Sleep & recovery" "Heart rate zones" "Training volume"))
+  (def highlights '("2,160 kcal" "88 / 100" "11.8 km/h" "7 h 42 min" "36 minutes" "504 km"))
   (def notes '("45% of energy from carbs" "Stamina is your strongest area"
-    "Highest speed in the final interval" "Average sleep this week" "14 minutes in the aerobic zone"))
+    "Highest speed in the final interval" "Average sleep this week" "14 minutes in the aerobic zone"
+    "Total distance from January to June"))
   (defn page-name [s] (list-ref headings s.report))
   (defn switch-name [names name]
     (if (member name names) (remove name names) (cons name names)))
@@ -463,10 +464,26 @@
       (apply charts/chart key
         (charts/title heading)
         (charts/chart-theme base)
-        (charts/animate :spring)
+        (charts/animate :tween .24 :ease-out)
         (charts/legend :bottom hidden (fn [name] (list :toggle-group key name)))
         (charts/selection (car point) (cadr point) (fn [name i] (list :observe key name i)))
         series)))
+  (defn month-name [seconds]
+    (let [month (string->number (substring (scale/calendar-label seconds) 5 7))]
+      (list-ref '("Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug" "Sep" "Oct" "Nov" "Dec") (- month 1))))
+  (defn duration [seconds]
+    (let [n (exact (round seconds))]
+      (cond
+        (when (< n 60) => (format "~as" n))
+        (when (zero? (mod n 60)) => (format "~am" (div n 60)))
+        (else => (format "~a:~2,'0d" (div n 60) (mod n 60))))))
+  (defview effort-note [s name index description]
+    (let [text (list-ref '("Sprint" "Hill" "Interval" "Tempo" "Distance" "Endurance") index)]
+      (view/paint-local [tree node w h] (view/label :effort description)
+        (rect 0 0 w h 13 (surface s))
+        (disk 18 20 5 (blue s))
+        (word 32 20 14 text bold (ink s) 0)
+        (word (- w 12) 20 13 (canvas/fit-text description 13 regular (- w 125)) regular (muted s) 1))))
   (defview report-left [s]
     (case s.report
       [(0)
@@ -476,26 +493,40 @@
             (charts/slice-colors (accent-set s)) (charts/y-axis :left (charts/unit "kcal"))))]
       [(1)
         (report-chart s :primary "Weekly profile"
-          (list (charts/radar "Now" '(88 67 72 76 81 65) (charts/color (mint s)))
-            (charts/radar "Last" '(74 64 58 79 60 59) (charts/color (blue s)))
+          (list (charts/radar "Now" '(88 67 72 76 81 65) (charts/color (mint s)) (charts/point-shape :diamond 5))
+            (charts/radar "Last" '(74 64 58 79 60 59) (charts/color (blue s)) (charts/line-style 2 6 5))
             (charts/y-axis :left (charts/axis 0 100 4 number->string))
             (charts/labels '("Stamina" "Speed" "Power" "Balance" "Agility" "Mobility"))))]
       [(2)
         (report-chart s :primary "Heart rate by speed"
-          (list (charts/scatter-series "Warmup" '((5.5 98) (5.9 107) (6.2 104) (6.5 115) (7 122) (7.4 116)))
+          (list (charts/scatter-series "Warmup" '((5.5 98) (5.9 107) (6.2 104) (6.5 115) (7 122) (7.4 116)) (charts/point-shape :triangle 6))
             (charts/scatter-series "Run" '((7.5 122) (8.3 133) (8.8 144) (8.8 135)
                 (9.3 152) (9.7 147) (10.4 152) (10.6 162) (11.8 175)) (charts/color (coral s)))
             (charts/x-axis (charts/axis 5 12 4 (fn [x] (format "~a km/h" (display-number x)))))
             (charts/y-axis :left (charts/unit "bpm"))))]
       [(3)
         (report-chart s :primary "Sleep and recovery"
-          (list (charts/labels days)
-            (charts/bar-series "Sleep" '(7.2 8.5 6.4 7.8 7.3 8.7 8.0) (charts/color (blue s)))
+          (list (charts/x-axis (charts/category-scale days))
+            (charts/bar-series "Sleep" '(7.2 8.5 6.4 7.8 7.3 8.7 8.0) (charts/color (blue s))
+              (charts/gradient (blue s) (if s.light #xb9d7ff #x324f8e)))
             (charts/line-series "Score" '(77 86 55 74 68 93 88)
-              (charts/axis-side :right) (charts/curve :monotone) (charts/color (lime s)))
+              (charts/axis-side :right) (charts/curve :monotone) (charts/color (lime s))
+              (charts/point-shape :diamond 5))
             (charts/y-axis :left (charts/axis 0 10 5 display-number) (charts/unit "h"))
             (charts/y-axis :right (charts/axis 0 100 4 display-number))
             (charts/tooltip :shared)))]
+      [(5)
+        (report-chart s :primary "Distance by month"
+          (list (charts/x-axis (charts/calendar-scale :month 6 month-name))
+            (charts/y-axis :left (charts/linear-scale 4 display-number) (charts/unit "km"))
+            (charts/grid-lines :y) (charts/tick-style 13 (muted s))
+            (charts/line-series "Run"
+              '((1704067200 52) (1706745600 73) (1709251200 65)
+                (1711929600 93) (1714521600 101) (1717200000 120))
+              (charts/curve :monotone) (charts/point-shape :circle 4)
+              (charts/gradient (mint s) (surface s)) (charts/line-style 3))
+            (charts/line-series "Goal" '((1704067200 90) (1717200000 90))
+              (charts/point-shape :none) (charts/color (blue s)) (charts/line-style 2 7 5))))]
       [else
         (report-chart s :primary "Zone distribution"
           (list (charts/polar-area "Time" '(4 7 14 8 3)) (charts/y-axis :left (charts/unit "min"))
@@ -525,6 +556,15 @@
           (list (charts/labels days) (charts/y-axis :left (charts/unit "min"))
             (charts/bar-series "Current" '(-48 30 -96 -12 -42 42 0))
             (charts/bar-series "Previous" '(-60 42 -35 15 -52 28 -12) (charts/color (coral s)))))]
+      [(5)
+        (report-chart s :secondary "Power by effort duration"
+          (list (charts/x-axis (charts/log-scale (charts/axis 1 10000 4 duration)))
+            (charts/y-axis :left (charts/linear-scale 4) (charts/unit "W"))
+            (charts/grid-lines :both)
+            (charts/tooltip-view (fn [name index text] (effort-note s name index text)))
+            (charts/tooltip :none)
+            (charts/line-series "Power" '((1 780) (10 620) (60 415) (300 322) (1200 243) (5400 180))
+              (charts/point-shape :square 5) (charts/color (blue s)))))]
       [else
         (report-chart s :secondary "Time in zone"
           (list (charts/orientation :horizontal) (charts/y-axis :left (charts/unit "min"))
@@ -534,11 +574,11 @@
   (defview report-tabs [s w wide]
     (apply view/stack :topics :start :start
       (map (fn [label i]
-          (let* [second (and (not wide) (>= i 3)) count (if wide 5 (if second 2 3))
+          (let* [second (and (not wide) (>= i 3)) count (if wide 6 3)
               dx (/ (+ w 6) count) x (* (if second (- i 3) i) dx)]
             (at x (if second 50 0) (- dx 6) 44
               (action s label label (list :report i) (= i s.report)))))
-        topics (iota 5))))
+        topics (iota 6))))
   (defview reports [s w wide gap]
     (let* [band (if wide 44 94) y (+ 94 band) top (+ y (if wide 116 102))
         width (if wide (* .5 (- w gap)) w) height (if wide 434 374)
