@@ -39,3 +39,24 @@
     (expect (equal? (car points) '(0 1/2)))
     (expect (equal? (car (reverse points)) '(1 1/2)))
     (expect (for-all (lambda (a b) (< (car a) (car b))) (reverse (cdr (reverse points))) (cdr points)))))
+
+(test "Irregular coordinates, exact hits, ties, limits and isolated samples"
+  (expect (map (lambda (x) (nearest-index '#(0 1 11 40) x)) '(-1 0 1 5 6 7 11 40 99))
+          => '(0 0 1 1 1 2 2 3 3))
+  (expect (nearest-index '#(10) -12) => 0)
+  (expect (xy-segments '((1 #f) (3 5) (4 #f) (9 8) (11 1)) 'stepped)
+          => '(((3 5)) ((9 8) (11 8) (11 1))))
+  (expect (xy-segments '((1 #f) (3 #f)) 'monotone) => '())
+  (expect-raises condition? (nearest-index '#() 0))
+  (for-each (lambda (bad) (expect-raises condition? (xy-segments bad 'linear)))
+    '(((0 1) (0 2)) ((1 1) (-1 1)) ((1 +inf.0)) ((+nan.0 0)) ((1 2 3)) (1)))
+  (expect-raises condition? (xy-segments '() 'curve)))
+
+(test "Monotone XY passes through every reading with no extra peaks"
+  (let* ([samples '((0 8) (1 22) (47 24) (48 0) (123 0))]
+         [points (car (xy-segments samples 'monotone))])
+    (for-each (lambda (sample) (expect (member sample points))) samples)
+    (for-each (lambda (p)
+      (let ([x (car p)] [y (cadr p)])
+        (expect (cond [(<= x 1) (<= 8 y 22)] [(<= x 47) (<= 22 y 24)]
+                      [(<= x 48) (<= 0 y 24)] [else (zero? y)])))) points)))

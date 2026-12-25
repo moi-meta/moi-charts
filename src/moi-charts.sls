@@ -1,7 +1,8 @@
 (library (moi-charts)
   (export bars line sparkline series area
-          trend columns layer stacked-bars gauge palette inspection)
-  (import (chezscheme) (moi-charts scale)
+          trend columns layer stacked-bars gauge palette inspection
+          dataset axis plot readout timeline)
+  (import (chezscheme) (moi-charts scale) (prefix (moi theme) theme/)
           (prefix (moi canvas) canvas/) (prefix (moi layout) layout/)
           (prefix (moi view) view/) (prefix (moi motion) motion/))
 
@@ -94,7 +95,7 @@
       [(surface ink muted accent formatter) (palette surface ink muted accent formatter #f)]
       [(surface ink muted accent formatter font)
        (unless (and (for-all color? (list surface ink muted accent))
-                    (procedure? formatter) (or (not font) (text? font)))
+                    (procedure? formatter) (or (not font) (text? font) (theme/font-family? font)))
          (error 'palette "expected RGB colors, formatter and optional font asset"))
        (make-colors surface ink muted accent formatter font #f #f)]))
   (define (plain v) (number->string (if (integer? v) (exact v) (inexact v))))
@@ -110,22 +111,22 @@
         (canvas/label (- x (* .5 (layout/width b))) (- y (* .5 (layout/height b)))
                       size color fitted font weight))))
   (define (cursor-badge style label x w)
-    (let* ([size 12.5] [font (colors-font style)]
+    (let* ([size 14] [font (colors-font style)]
            [label (canvas/fit-text label size font (- w 28) 'semibold)]
            [width (min (- w 6) (+ 22 (layout/width (canvas/measure-text size label font 'semibold))))]
            [left (clamp (- x (* .5 width)) 3 (- w width 3))])
       (tile left 3 width 26 10 (colors-accent style))
       (center style label (+ left (* .5 width)) 16 size (colors-surface style) 'semibold (- width 14))))
-  (define (axis style labels selected x-at w h)
+  (define (category-axis style labels selected x-at w h)
     (let* ([n (vector-length labels)] [last (- n 1)]
-           [skip (max 1 (exact (ceiling (/ (* 38 last) (- w 32)))))]
+           [skip (max 1 (exact (ceiling (/ (* 44 last) (- w 32)))))]
            [spacing (/ (* skip (- w 32)) (max last 1))]
            [limit (if (= n 1) (- w 6) (min 82 (- spacing 5) (* .65 (+ spacing 8))))])
       (do ([i 0 (+ i skip)]) ((>= i n))
         (let* ([text (vector-ref labels i)] [highlight (= selected i)]
                [half (* .5 (min limit (layout/width
-                              (canvas/measure-text 12 text (colors-font style) 'medium))))])
-          (center style text (clamp (x-at i) (+ half 2) (- w half 2)) (- h 12) 12
+                              (canvas/measure-text 14 text (colors-font style) 'medium))))])
+          (center style text (clamp (x-at i) (+ half 2) (- w half 2)) (- h 13) 14
             (if highlight (colors-ink style) (colors-muted style)) 'medium limit)))))
   (define (point-x w n rtl?)
     (lambda (i)
@@ -196,7 +197,7 @@
                  (let-values ([(part amount) (if p (resolve node w h x-at i (car p) (cadr p))
                                                   (values #f #f))])
                    (draw node w h x-at index active i p part)
-                   (axis style labels i x-at w h)
+                   (category-axis style labels i x-at w h)
                    (cursor-badge style
                      (cond [p (tip style i (vector-ref labels i) (and part (band-name part)) amount)]
                            [(> n (/ w 38)) (string-append tag "  " value)]
@@ -381,4 +382,216 @@
   (define gauge
     (case-lambda
       [(key name value goal) (goal-view key name value goal night)]
-      [(key name value goal style) (goal-view key name value goal style)])))
+      [(key name value goal style) (goal-view key name value goal style)]))
+
+  ;; Prepared plots keep interpolation, sorting and validation out of input
+  ;; and paint. The original observation table drives all readouts.
+  (define-record-type channel (fields name color samples runs))
+  (define-record-type ticks (fields low high intervals formatter))
+  (define-record-type graph (fields channels xs horizontal vertical markers style lines tables))
+  (define (dataset name color samples interpolation)
+    (unless (and (text? name) (color? color) (pair? samples))
+      (error 'dataset "expected a name, RGB color and nonempty XY list"))
+    (let ([runs (xy-segments samples interpolation)])
+      (make-channel (string->immutable-string name) color
+        (map (lambda (p) (cons (car p) (cadr p))) samples) runs)))
+  (define (axis low high intervals formatter)
+    (unless (and (real? low) (finite? low) (real? high) (finite? high) (< low high)
+                 (fixnum? intervals) (<= 1 intervals 64) (procedure? formatter))
+      (error 'axis "expected finite increasing limits, 1 to 64 intervals and a formatter"))
+    (make-ticks (exact low) (exact high) intervals formatter))
+  (define (tick-label axis value)
+    (let ([s ((ticks-formatter axis) value)])
+      (unless (text? s) (error 'axis "formatter must return a nonempty string"))
+      s))
+  (define (unit axis value)
+    (let ([lo (ticks-low axis)] [hi (ticks-high axis)])
+      (unless (<= lo value hi) (error 'plot "sample outside axis" value lo hi))
+      (inexact (/ (- (exact value) lo) (- hi lo)))))
+  (define (coordinate axis ratio)
+    (+ (ticks-low axis) (* ratio (- (ticks-high axis) (ticks-low axis)))))
+  (define (plot datasets horizontal vertical markers style)
+    (unless (and (pair? datasets) (list? datasets) (for-all channel? datasets)
+                 (ticks? horizontal) (ticks? vertical)
+                 (memq markers '(auto all none)) (colors? style))
+      (error 'plot "expected datasets, two axes, auto/all/none markers and a palette"))
+    (let* ([keys (list-sort < (apply append (map (lambda (d) (map car (channel-samples d))) datasets)))]
+           [xs (list->vector
+                 (let loop ([xs keys] [out '()])
+                   (cond [(null? xs) (reverse out)]
+                         [(and (pair? out) (= (car xs) (car out))) (loop (cdr xs) out)]
+                         [else (loop (cdr xs) (cons (car xs) out))])))]
+           [lines (map (lambda (d)
+                         (map (lambda (run)
+                                (map (lambda (p) (cons (unit horizontal (car p)) (unit vertical (cadr p)))) run))
+                              (channel-runs d))) datasets)])
+      (for-each (lambda (d)
+        (when (> (length (filter (lambda (other) (equal? (channel-name d) (channel-name other))) datasets)) 1)
+          (error 'plot "duplicate dataset name" (channel-name d)))) datasets)
+      (make-graph datasets xs horizontal vertical markers style lines
+        (map (lambda (d)
+          (let ([ys (make-vector (vector-length xs) #f)])
+            (for-each (lambda (p)
+              (unit horizontal (car p))
+              (vector-set! ys (nearest-index xs (car p)) (cdr p))) (channel-samples d))
+            ys)) datasets))))
+  (define (reading chart index)
+    (let loop ([ds (graph-channels chart)] [tables (graph-tables chart)] [s ""])
+      (if (null? ds) s
+          (let* ([amount (vector-ref (car tables) index)]
+                 [value (if amount (formatted (graph-style chart) amount) "—")])
+            (loop (cdr ds) (cdr tables)
+              (string-append s (if (string=? s "") "" "   ·   ") (channel-name (car ds)) "  " value))))))
+  (define (readout chart x)
+    (unless (graph? chart) (error 'readout "expected a prepared plot"))
+    (let* ([xs (graph-xs chart)] [i (nearest-index xs x)])
+      (cons (vector-ref xs i)
+        (map (lambda (d ys) (list (channel-name d) (vector-ref ys i)))
+             (graph-channels chart) (graph-tables chart)))))
+  (define (caption-size node)
+    (theme/type-size (view/node-theme node) 'caption))
+  (define (left-edge size) (* 3.2 size))
+  (define (right-edge size w) (- w size))
+  (define (at-x chart node x)
+    (let* ([size (caption-size node)] [w (layout/width (view/node-bounds node))]
+           [lo (left-edge size)] [span (- (right-edge size w) lo)]
+           [p (if (positive? span) (clamp (/ (- x lo) span) 0 1) 0)]
+           [relative (if (eq? (view/node-direction node) 'rtl) (- 1 p) p)])
+      (nearest-index (graph-xs chart) (coordinate (graph-horizontal chart) (exact relative)))))
+  ;; A pointer belongs to one node. Only explicitly linked peers consult it.
+  ;; Share the same X limits and tick sizes between peers, in either direction.
+  (define (cursor-index chart tree node peers)
+    (define (position n)
+      (let ([p (view/local-pointer tree n)])
+        (and p (at-x chart n (car p)))))
+    (or (position node)
+        (and (pair? peers)
+             (exists (lambda (n) (and (member (view/node-key n) peers) (position n)))
+                     (view/nodes tree)))))
+  (define (each-tick axis available spacing draw)
+    (let* ([n (ticks-intervals axis)]
+           [stride (let loop ([k 1])
+                     (if (and (zero? (mod n k)) (or (= n k) (>= (* available k) (* spacing n))))
+                         k (loop (+ k 1))))])
+      (do ([i 0 (+ i stride)]) ((> i n))
+        (draw (/ i n) (tick-label axis (coordinate axis (/ i n))) (/ (* available stride) n)))))
+  (define (paint-plot chart tree node w h i)
+    (define size (caption-size node))
+    (define style (graph-style chart))
+    (define ink (colors-ink style))
+    (define tint (colors-accent style))
+    (define bg (colors-surface style))
+    (define muted (colors-muted style))
+    (define left (left-edge size))
+    (define right (right-edge size w))
+    (define span (- right left))
+    (define xs (graph-xs chart))
+    (define axis-x (graph-horizontal chart))
+    (define axis-y (graph-vertical chart))
+    (define short? (< h (* 12 size)))
+    (define rtl? (eq? (view/node-direction node) 'rtl))
+    (define (px t) (+ left (* span (if rtl? (- 1 t) t))))
+    (define cursor (px (unit axis-x (vector-ref xs i))))
+    (define stamp (tick-label axis-x (vector-ref xs i)))
+    (define time-width (min (- w 8) (+ 22 (layout/width
+                         (canvas/measure-text size stamp (colors-font style) 'semibold)))))
+    (define split? (or (>= h (* 14 size)) (< (- w time-width) (* 13 size))))
+    (define top (* (+ (if short? 3.2 4.1) (if split? 2 0)) size))
+    (define bottom (- h (* 2 size)))
+    (define height (- bottom top))
+    (define (py t) (- bottom (* t height)))
+    (define (draw-line d runs table)
+      (define paint (channel-color d))
+      (define (xy p) (list (px (car p)) (py (cdr p))))
+      (define raw (channel-samples d))
+      (define spacing (/ span (max 1 (- (length raw) 1))))
+      (define radius (if (< spacing 12) 2.8 3.8))
+      (define marks (graph-markers chart))
+      (define y (vector-ref table i))
+      (for-each (lambda (run)
+        (let ([points (map xy run)])
+          (if (null? (cdr points))
+              (dot (caar points) (cadar points) 3 paint)
+              (begin
+                ;; Bound the contour cost. Preserve gaps and never shade
+                ;; over another dataset or across a stepped vertical edge.
+                (when (and (null? (cdr (graph-channels chart))) (<= (length points) 200)
+                           (for-all (lambda (a b) (not (= (car a) (car b))))
+                             (cdr points) (reverse (cdr (reverse points)))))
+                  (canvas/fill-path
+                    (cons (list (caar points) (+ bottom 1))
+                      (append points (list (list (caar (last-pair points)) (+ bottom 1)))))
+                    (fade paint bg)))
+                (path points 2.6 paint))))) runs)
+      (when (or (eq? marks 'all)
+                (and (eq? marks 'auto) (>= spacing 7.5)))
+        (let loop ([ps raw] [last #f])
+          (unless (null? ps)
+            (let* ([p (car ps)] [x (px (unit axis-x (car p)))]
+                   [draw? (and (cdr p) (or (eq? marks 'all) (not last) (>= (abs (- x last)) 7.5)))])
+              (when draw?
+                (let ([y (py (unit axis-y (cdr p)))])
+                  (dot x y radius paint) (dot x y (- radius 1.65) bg)))
+              (loop (cdr ps) (if draw? x last))))))
+      (when y
+        (let ([cy (py (unit axis-y y))])
+          (canvas/with ([opacity .23]) (dot cursor cy 12 paint))
+          (dot cursor cy 7 bg) (dot cursor cy 5 paint))))
+    (canvas/with ([clip (view/node-bounds node)])
+      (when (eq? (view/interaction tree node) 'focus)
+        (tile 0 0 w h 12 tint) (tile 2 2 (- w 4) (- h 4) 10 bg))
+      (let* ([available (- w (if split? 10 (+ time-width 20)))]
+             [stamp-left (if split? (clamp (- cursor (* .5 time-width)) 4 (- w time-width 4)) (- w time-width 6))]
+             [ty (* (if split? 3.15 1.25) size)])
+        (if (and split? (null? (cdr (graph-channels chart))))
+            (let* ([d (car (graph-channels chart))] [y (vector-ref (car (graph-tables chart)) i)]
+                   [value (if y (formatted style y) "—")]
+                   [sz (min (* 1.52 size) (/ w 15))]
+                   [room (* .47 w)] [font (colors-font style)])
+              (define (side label size color right?)
+                (let* ([line (canvas/fit-text label size font room 'semibold)]
+                       [box (canvas/measure-text size line font 'semibold)])
+                  (unless (string=? line "")
+                    (canvas/label (if right? (- w 9 (layout/width box)) 9)
+                       (- (* 1.25 (caption-size node)) (* .5 (layout/height box)))
+                       size color line font 'semibold))))
+              (side (channel-name d) (min sz (* 1.3 size)) ink #f)
+              (side value sz (channel-color d) #t))
+            (center style (reading chart i) (+ 6 (* .5 available)) (* 1.25 size)
+              (if short? (+ size 2) (+ size 4)) ink 'semibold available))
+        (tile stamp-left (- ty size) time-width (* 2 size) (* .8 size) tint)
+        (center style stamp (+ stamp-left (* .5 time-width)) ty size bg 'semibold (- time-width 8)))
+      (when (and (> span 30) (> height (* size 1.6)))
+        (each-tick axis-y height (* 1.75 size)
+          (lambda (pos text space)
+            (canvas/with ([opacity .19]) (tile left (py pos) span 1 0 muted))
+            (center style text (* .45 left) (py pos) size muted 'normal (- left 6))))
+        (each-tick axis-x span (* size 4.5)
+          (lambda (pos text space)
+            (let* ([limit (min (- space 4) (* size 9))]
+                   [len (min limit (layout/width (canvas/measure-text size text (colors-font style))))]
+                   [x (clamp (px pos) (+ 3 (* .5 len)) (- w 3 (* .5 len)))])
+              (center style text x (- h size) size muted 'normal limit))))
+        (canvas/with ([opacity .58]) (canvas/line cursor (- top 7) cursor bottom 1.25 tint))
+        (for-each draw-line (graph-channels chart) (graph-lines chart) (graph-tables chart)))))
+
+  (define timeline
+    (case-lambda
+      [(key name chart selected change) (timeline key name chart selected change '())]
+      [(key name chart selected change peers)
+       (unless (and (graph? chart) (text? name) (procedure? change) (list? peers))
+         (error 'timeline "expected name, plot, selected X, callback and optional list of peer keys"))
+       (let* ([xs (graph-xs chart)] [n (vector-length xs)] [index (nearest-index xs selected)]
+              [description (string-append (tick-label (graph-horizontal chart) (vector-ref xs index))
+                             ", " (reading chart index))]
+              [send (lambda (i) (change (vector-ref xs i)))]
+              [el (if (= n 1)
+                      (view/label key (string-append name ", " description))
+                      (view/slider-mapping (lambda (node x) (at-x chart node x))
+                        (view/accessible-description description
+                          (view/slider key name index 0 (- n 1) 1 send))))])
+         (view/paint-local (tree node w h)
+           (view/size #f 220 (view/track-pointer el))
+           (when (and (>= w 90) (>= h 64))
+             (paint-plot chart tree node w h (or (cursor-index chart tree node peers) index)))))]))
+)

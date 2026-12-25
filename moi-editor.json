@@ -33,6 +33,38 @@
           }
         },
         "since": "0.1.0"
+      },
+      "xy-segments": {
+        "summary": "Split observations at gaps and interpolate in numeric X space. Duplicate or decreasing X values raise an error.",
+        "returns": "One list of XY pairs per uninterrupted run.",
+        "example": "(@ '((0 8) (4 2) (7 #f) (11 3)) :linear)",
+        "parameters": {
+          "samples": {
+            "type": "list",
+            "description": "Strictly increasing (x y) pairs with finite coordinates. Use #f for a missing Y."
+          },
+          "interpolation": {
+            "type": "symbol",
+            "description": "Choose :linear, :stepped (hold left) or :monotone (smooth without overshoot)."
+          }
+        },
+        "since": "0.4.0"
+      },
+      "nearest-index": {
+        "summary": "Search a sorted vector for the nearest measurement without scanning it. Ties pick the smaller X.",
+        "returns": "Zero-based index in the original vector.",
+        "example": "(@ '#(0 10 12 60) 14)",
+        "parameters": {
+          "xs": {
+            "type": "vector",
+            "description": "Nonempty ascending finite coordinates. Sorting is the caller’s responsibility."
+          },
+          "x": {
+            "type": "number",
+            "description": "Requested X coordinate. The closest recorded X wins, preferring earlier times on ties."
+          }
+        },
+        "since": "0.4.0"
       }
     },
     "moi-charts": {
@@ -162,7 +194,7 @@
       },
       "palette": {
         "summary": "Customize the chart palette and number formatting without changing the enclosing theme.",
-        "returns": "A palette for trend, columns, stacked-bars and gauge.",
+        "returns": "A palette for trend, columns, stacked-bars, gauge and plot.",
         "example": "(@ #x151622 #xffffff #xa7adc0 #xc6fa55 (fn [n] (format \"~a km\" n)))",
         "signatures": [
           [
@@ -203,8 +235,8 @@
             "description": "Maps a sample, stack total or goal amount to a nonempty display string."
           },
           "font": {
-            "type": "string or #f",
-            "description": "Asset path for labels or #f for the frame font.",
+            "type": "string, font family or #f",
+            "description": "Asset path, theme/font-family, or #f to inherit the frame font.",
             "default": "#f"
           }
         },
@@ -461,6 +493,147 @@
           }
         },
         "since": "0.3.0"
+      },
+      "dataset": {
+        "summary": "Prepare a named XY series once. Use timestamps in a consistent unit. Include explicit missing samples to interrupt a line.",
+        "returns": "An immutable dataset for plot.",
+        "example": "(@ \"Heart rate\" #xff7880 '((0 104) (60 132) (140 120)) :monotone)",
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Unique nonempty series label."
+          },
+          "color": {
+            "type": "color",
+            "description": "RGB line and point color."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Strictly increasing (x y) pairs with finite coordinates. Use #f for a missing Y."
+          },
+          "interpolation": {
+            "type": "symbol",
+            "description": "Choose :linear, :stepped (hold left) or :monotone (smooth without overshoot)."
+          }
+        },
+        "since": "0.4.0"
+      },
+      "axis": {
+        "summary": "Describe a linear numeric or timestamp axis. Thin tick labels automatically as available space shrinks.",
+        "returns": "An axis descriptor for plot.",
+        "example": "(@ 0 3600 6 (fn [x] (format \"~a min\" (/ x 60))))",
+        "parameters": {
+          "low": {
+            "type": "number",
+            "description": "Finite lower bound."
+          },
+          "high": {
+            "type": "number",
+            "description": "Finite upper bound greater than low."
+          },
+          "intervals": {
+            "type": "integer",
+            "description": "One to 64 equal subdivisions."
+          },
+          "formatter": {
+            "type": "procedure",
+            "description": "Return a short nonempty label for a coordinate, including intermediate ticks."
+          }
+        },
+        "since": "0.4.0"
+      },
+      "plot": {
+        "summary": "Prepare the union of X values across datasets. Reuse this plot across pointer events. Every observation must fit the supplied axes.",
+        "returns": "An immutable plot shared by timeline and readout.",
+        "example": "(@ (list pulse) seconds beats :auto colors)",
+        "parameters": {
+          "datasets": {
+            "type": "list",
+            "description": "One or more datasets with distinct names."
+          },
+          "horizontal": {
+            "type": "axis",
+            "description": "Numeric or timestamp axis."
+          },
+          "vertical": {
+            "type": "axis",
+            "description": "Shared value axis."
+          },
+          "markers": {
+            "type": "symbol",
+            "description": "Use :auto to avoid collisions, :all for every observation or :none for only the cursor."
+          },
+          "style": {
+            "type": "palette",
+            "description": "Colors, font and value formatter. The timeline controls selection by X."
+          }
+        },
+        "since": "0.4.0"
+      },
+      "readout": {
+        "summary": "Find the closest recorded X on a prepared plot. Never report interpolated values as readings.",
+        "returns": "A list starting with X followed by (name value) entries. Missing values are #f.",
+        "example": "(@ chart 75)",
+        "parameters": {
+          "chart": {
+            "type": "plot",
+            "description": "Prepared datasets, scales and appearance from plot."
+          },
+          "x": {
+            "type": "number",
+            "description": "Requested X coordinate. The closest recorded X wins, preferring earlier times on ties."
+          }
+        },
+        "since": "0.4.0"
+      },
+      "timeline": {
+        "summary": "Inspect a time series by hover, drag, tap or keyboard. Hover previews linked plots without committing a selection. Use the same X limits and timestamps to synchronize peers.",
+        "returns": "A controlled slider over observations, or a label for one X. The change callback receives X.",
+        "example": "(@ :pulse \"Heart rate\" chart 60 (fn [x] (list :pin x)) (list :energy))",
+        "signatures": [
+          [
+            "key",
+            "name",
+            "chart",
+            "selected",
+            "change"
+          ],
+          [
+            "key",
+            "name",
+            "chart",
+            "selected",
+            "change",
+            "peers"
+          ]
+        ],
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Stable view identifier."
+          },
+          "name": {
+            "type": "string",
+            "description": "Nonempty accessible name."
+          },
+          "chart": {
+            "type": "plot",
+            "description": "Prepared datasets, scales and appearance from plot."
+          },
+          "selected": {
+            "type": "number",
+            "description": "Requested X coordinate. The closest recorded X wins, preferring earlier times on ties."
+          },
+          "change": {
+            "type": "procedure",
+            "description": "Return a model event for the new X value."
+          },
+          "peers": {
+            "type": "list",
+            "description": "Optional unique chart keys in this tree to follow on hover or touch."
+          }
+        },
+        "since": "0.4.0"
       }
     }
   }

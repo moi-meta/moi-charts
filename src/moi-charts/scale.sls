@@ -1,5 +1,5 @@
 (library (moi-charts scale)
-  (export series trace-points)
+  (export series trace-points xy-segments nearest-index)
   (import (chezscheme))
 
   (define (sample? n) (and (real? n) (finite? n)))
@@ -67,4 +67,63 @@
               [scaled (map (lambda (y) (if (= low high) 1/2 (/ (- y low) (- high low)))) ys)])
          (if (< last 80)
              (curve (list->vector scaled) last (min 14 (div 180 last)))
-             (map (lambda (i y) (list (/ i last) y)) keep scaled)))])))
+             (map (lambda (i y) (list (/ i last) y)) keep scaled)))]))
+
+  ;; The caller prepares a sorted vector once. Search without copying it
+  ;; or scanning the samples on every pointer event. Ties go left in time.
+  (define (nearest-index xs x)
+    (unless (and (vector? xs) (> (vector-length xs) 0) (sample? x))
+      (error 'nearest-index "expected a nonempty sorted vector and finite coordinate"))
+    (let loop ([lo 0] [hi (- (vector-length xs) 1)])
+      (if (< (- hi lo) 2)
+          (if (<= (- x (vector-ref xs lo)) (- (vector-ref xs hi) x)) lo hi)
+          (let ([mid (fxsra (fx+ lo hi) 1)])
+            (if (< x (vector-ref xs mid)) (loop lo mid) (loop mid hi))))))
+
+  ;; Work on each uninterrupted run. PCHIP's weighted harmonic derivative
+  ;; respects unequal sample intervals. A turn gets zero tangent.
+  (define (interpolate points mode)
+    (define v (list->vector points))
+    (define last (- (vector-length v) 1))
+    (define (x i) (car (vector-ref v i)))
+    (define (y i) (cadr (vector-ref v i)))
+    (define (h i) (- (x (+ i 1)) (x i)))
+    (define (d i) (/ (- (y (+ i 1)) (y i)) (h i)))
+    (define (tangent i)
+      (cond [(zero? i) (d 0)] [(= i last) (d (- i 1))]
+            [else
+             (let* ([prev (- i 1)] [a (d prev)] [b (d i)]
+                    [w (+ (* 2 (h i)) (h prev))] [z (+ (h i) (* 2 (h prev)))])
+               (if (positive? (* a b)) (/ (+ w z) (+ (/ w a) (/ z b))) 0))]))
+    (define steps (min 12 (max 2 (div 180 (max 1 last)))))
+    (let loop ([i 0] [out '()])
+      (let ([out (cons (vector-ref v i) out)])
+        (cond
+          [(= i last) (reverse out)]
+          [(eq? mode 'stepped)
+           (loop (+ i 1) (cons (list (x (+ i 1)) (y i)) out))]
+          [else
+           (let* ([dx (h i)] [dy (- (y (+ i 1)) (y i))]
+                  [m (* dx (tangent i))] [n (* dx (tangent (+ i 1)))])
+             (let sample ([j 1] [out out])
+               (if (= j steps) (loop (+ i 1) out)
+                   (let* ([t (/ j steps)] [s (- 1 t)]
+                          [z (+ (y i) (* t (+ (* t (+ 1 s s) dy) (* s (- (* s m) (* t n))))))])
+                     (sample (+ j 1) (cons (list (+ (x i) (* dx t)) z) out))))))]))))
+
+  (define (xy-segments samples interpolation)
+    (define (flush run out)
+      (if (null? run) out
+          (let ([points (reverse run)])
+            (cons (if (eq? interpolation 'linear) points (interpolate points interpolation)) out))))
+    (unless (and (list? samples) (memq interpolation '(linear stepped monotone)))
+      (error 'xy-segments "expected a list and linear, stepped or monotone interpolation"))
+    (let loop ([rest samples] [last #f] [run '()] [out '()])
+      (if (null? rest) (reverse (flush run out))
+          (let ([p (car rest)])
+            (unless (and (list? p) (= (length p) 2) (sample? (car p))
+                         (or (not last) (< last (car p))) (or (not (cadr p)) (sample? (cadr p))))
+              (error 'xy-segments "expected strictly increasing finite (x y) pairs with #f for gaps" p))
+            (if (cadr p)
+                (loop (cdr rest) (car p) (cons (list (exact (car p)) (exact (cadr p))) run) out)
+                (loop (cdr rest) (car p) '() (flush run out))))))))

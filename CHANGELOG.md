@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Inspect irregular timestamps and multiple series on numeric axes. Choose automatic, visible or hidden markers and linear, stepped or monotone interpolation. Missing observations split the trace.
+- Link hover and touch previews, then pin a raw X using the keyboard, mouse or touch. Read the underlying observations with `readout`.
+- Motion now uses the same simulated measurements for both its plots and readouts. Open Run details to switch between minute and five-second readings.
+- Use moi 2.6.0 for custom slider mapping, explicit font families and native-pixel labels. Existing trend, gauge and column calls remain available. Earlier SDKs can keep the previous package pin.
+
 ## 0.3.0
 
 - Preview the nearest sample with a pointer or touch, inspect stacked segments during transitions and see the amount behind a gauge. The selected value remains accessible during preview.

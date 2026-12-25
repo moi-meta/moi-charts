@@ -20,3 +20,21 @@
 (report 7 200)
 (report 10001 100)
 (report 100001 20)
+
+;; Isolate raw input lookup from interpolation, rendering and model updates.
+(define (lookup-benchmark n)
+  (define count 100000)
+  (define xs (list->vector (map (lambda (i) (+ (* 5 i) (mod i 3))) (iota n))))
+  (define (lookup i) (nearest-index xs (mod (* i 233) (* 5 n))))
+  (lookup 0)
+  (collect)
+  (let ([start (current-time 'time-monotonic)] [bytes (sstats-bytes (statistics))])
+    (let loop ([i 0] [sum 0])
+      (if (< i count) (loop (+ i 1) (+ sum (lookup i)))
+          (let ([dt (time-difference (current-time 'time-monotonic) start)])
+            (unless (positive? sum) (error 'lookup "missing results"))
+            (printf "~a timestamps, ~a queries, ~a ns/query, ~a bytes/query\n"
+              n count
+              (quotient (+ (* 1000000000 (time-second dt)) (time-nanosecond dt)) count)
+              (quotient (- (sstats-bytes (statistics)) bytes) count)))))))
+(for-each lookup-benchmark '(37 433 100001))
