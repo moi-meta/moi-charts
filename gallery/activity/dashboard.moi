@@ -20,21 +20,23 @@
                      ((14 21 16 32 25 36 38) (17 28 10 16 15 38 12) (10 15 19 30 18 22 32))
                      ((35 16 24 38 12 24 42) (12 18 25 22 20 16 32) (15 12 24 12 16 20 22))))
   (def names '("Walk" "Ride" "Run"))
-  (defstruct State {.week 1 .day 3 .light #f .visible '(0 1 2) .columns #f})
+  (defstruct State {.week 1 .day 3 .light #f .visible '(0 1 2) .columns #f .detail #f})
   (def initial (State-new {}))
   (defn light? [s] s.light)
   (defevent reduce [s event]
     (on :pick [i]
-      => (State-update s {.day i}))
+      => (State-update s {.day i .detail #f}))
+    (on :inspect [i detail]
+      => (State-update s {.day i .detail detail}))
     (on :week [d]
-      => (State-update s {.week (modulo (+ s.week d) 3)}))
+      => (State-update s {.week (modulo (+ s.week d) 3) .detail #f}))
     (on :mode []
       => (State-update s {.light (not s.light)}))
     (on :plot [columns]
       => (State-update s {.columns columns}))
     (on :layer [i]
       => (let [next (if (memv i s.visible) (remv i s.visible) (cons i s.visible))]
-           (if (null? next) s (State-update s {.visible next}))))
+           (if (null? next) s (State-update s {.visible next .detail #f}))))
     (else => s))
 
   (defn page [s] (if s.light #xf2f5f8 #x10121c))
@@ -63,8 +65,8 @@
     (let [b (canvas/measure-text size text font)]
       (canvas/label (- x (* align (layout/width b))) (- y (* .5 (layout/height b))) size color text font)))
   (defn glyph [x y angle length width color]
-    (canvas/with ([translate x y] [rotate angle])
-      (rect (* -.5 length) (* -.5 width) length width (* .5 width) color)))
+    (let* [radius (* .5 (- length width)) dx (* radius (cos angle)) dy (* radius (sin angle))]
+      (canvas/line (- x dx) (- y dy) (+ x dx) (+ y dy) width color)))
   (defview art [key draw]
     (view/paint-local [tree node w h] (view/spacer key) (draw w h)))
   (defview backdrop [s]
@@ -182,6 +184,10 @@
             (if on (format "~a  ~am" label amount) label) regular
             (if on (ink s) (muted s)) 0)
           (unless on (rect (+ x 8) y 36 1 0 (muted s)))))))
+  (defn training-tip [i day part amount]
+    (format "~a · ~a · ~a" day (or part "Total") (mins amount)))
+  (defn inspect-training [i day part amount]
+    (if part (list :inspect i (training-tip i day part amount)) (pick i)))
   (defview training [s w h]
     (let* [rows (vector-ref activities s.week)
         enabled (filter (fn [i] (memv i s.visible)) (iota 3))
@@ -190,11 +196,12 @@
       (view/stack :training :start :start
         (backdrop s)
         (art :summary (fn [width height]
-            (word 24 32 18 "Weekly training" bold (ink s) 0)
+            (word 24 32 (if s.detail 15 18) (or s.detail "Weekly training") bold (ink s) 0)
             (word (- width 24) 32 14 (mins (apply + (map (fn [i] (apply + (list-ref rows i))) enabled)))
               bold (muted s) 1)))
         (at 18 55 (- w 36) (- h 118)
-          (charts/stacked-bars :minutes "Training time" days layers s.day pick (colors s (lime s) mins)))
+          (charts/stacked-bars :minutes "Training time" days layers s.day pick
+            (charts/inspection (colors s (lime s) mins) training-tip inspect-training)))
         (at 12 (- h 55) third 44 (legend s 0))
         (at (+ 12 third) (- h 55) third 44 (legend s 1))
         (at (+ 12 third third) (- h 55) third 44 (legend s 2)))))

@@ -59,3 +59,19 @@
     (screen/send! t '(move 164 160 .1))
     (screen/send! t '(up 164 110 .2))
     (expect (> (view/scroll-position (screen/node t :scroll)) 0))))
+
+(test "Hover previews trend and stack without changing the linked day"
+  (def box (layout/bounds 0 0 1120 794))
+  (defn page [s] (dashboard s box box))
+  (def t (screen/mount (page initial) 1120 794))
+  (expect (not (screen/send! t '(hover 147 275))))
+  (expect (view/node-value (screen/node t :distance-chart)) => 3)
+  (expect (not (screen/send! t '(hover 506 610))))
+  (expect (view/node-value (screen/node t :minutes)) => 3)
+  (screen/send! t '(touch-down 506 610 0))
+  (def hit (screen/send! t '(up 506 610 .03)))
+  (expect hit => '(inspect 5 "Sat · Ride · 38 min"))
+  (screen/render! t (page (reduce initial hit)) 1120 794)
+  (expect (view/node-value (screen/node t :distance-chart)) => 5)
+  (screen/check-replay "inspect" initial reduce page
+    '((0 hover 147 275) (.05 hover 506 610) (.1 hover 180 32)) 1120 794 1 #f 1))
