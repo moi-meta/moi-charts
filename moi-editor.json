@@ -938,6 +938,554 @@
           }
         },
         "since": "0.5.0"
+      },
+      "chart": {
+        "summary": "Compose one interactive plot. Combine lines, bars, scatter and bubbles, overlay radar series or supply one sector series. Keys scope default chart-select, chart-toggle and chart-zoom messages.",
+        "returns": "A view with keyboard inspection, hover, touch and optional legend checkboxes.",
+        "example": "(@ :week (%title \"Distance\") (%labels '(\"M\" \"T\")) (%bar-series \"km\" '(5 8)))",
+        "signatures": [
+          [
+            "key",
+            "clauses ..."
+          ]
+        ],
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Stable view identity."
+          },
+          "clauses": {
+            "type": "chart clauses",
+            "description": "Series and chart options in any order."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "title": {
+        "summary": "Set the chart heading and its accessible name. The first series name is the default.",
+        "returns": "A chart option.",
+        "example": "(@ \"Weekly distance\")",
+        "signatures": [
+          [
+            "text"
+          ]
+        ],
+        "parameters": {
+          "text": {
+            "type": "string",
+            "description": "Nonempty display text."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "labels": {
+        "summary": "Supply one category per sample. All series must use matching counts and zero-based X. Sector names also identify the legend entries and must be unique.",
+        "returns": "A chart option for labeled categories.",
+        "example": "(@ '(\"Mon\" \"Tue\" \"Wed\"))",
+        "signatures": [
+          [
+            "names"
+          ]
+        ],
+        "parameters": {
+          "names": {
+            "type": "list",
+            "description": "Category strings in source order."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "chart-theme": {
+        "summary": "Use one palette for the plot, readout, font and legend. Supply explicit series colors when the accent alone is insufficient.",
+        "returns": "A chart option.",
+        "example": "(@ (%palette #x142136 #xffffff #xc4cada #x83f6a4 number->string))",
+        "signatures": [
+          [
+            "style"
+          ]
+        ],
+        "parameters": {
+          "style": {
+            "type": "palette",
+            "description": "Colors, number formatter and optional font."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "legend": {
+        "summary": "Lay out legend checkboxes in rows of up to three. Sector entries control slices. Other entries control series. Return updated hidden names through your model. The short form emits (chart-toggle key name).",
+        "returns": "A chart option. Allow 48 logical units per row.",
+        "example": "(@ :bottom hidden (fn [name] (list :toggle name)))",
+        "signatures": [
+          [
+            "position"
+          ],
+          [
+            "position",
+            "hidden",
+            "toggle"
+          ]
+        ],
+        "parameters": {
+          "position": {
+            "type": "symbol",
+            "description": ":top, :bottom or :none."
+          },
+          "hidden": {
+            "type": "list",
+            "description": "Names hidden in the current model."
+          },
+          "toggle": {
+            "type": "procedure",
+            "description": "Receives the name and returns an event."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "selection": {
+        "summary": "Control inspection by series name and zero-based source index. The first visible sample is used when the selection is missing or hidden. Default event is (chart-select key name index).",
+        "returns": "A chart option. Hover previews leave the model alone.",
+        "example": "(@ \"Run\" 2 (fn [name i] (list :pick name i)))",
+        "signatures": [
+          [
+            "name",
+            "index",
+            "change"
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "index": {
+            "type": "integer",
+            "description": "Nonnegative index in the original series."
+          },
+          "change": {
+            "type": "procedure",
+            "description": "Receives the series name and source index and returns an event."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "tooltip": {
+        "summary": "Show the nearest individual mark, combine series with matching X or suppress the visual readout. Screen readers still receive the value.",
+        "returns": "A chart option.",
+        "example": "(@ :shared)",
+        "signatures": [
+          [
+            "mode"
+          ]
+        ],
+        "parameters": {
+          "mode": {
+            "type": "symbol",
+            "description": ":nearest, :shared or :none."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "animate": {
+        "summary": "Animate legend visibility using a spring or tween. Up to 64 tracks support interrupted transitions and respect reduced motion.",
+        "returns": "A chart option.",
+        "example": "(@ :spring)",
+        "signatures": [
+          [
+            "mode"
+          ]
+        ],
+        "parameters": {
+          "mode": {
+            "type": "symbol",
+            "description": ":spring, :tween or :none."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "x-axis": {
+        "summary": "Set an explicit numeric X window or format elapsed time. Values outside an explicit window cannot be selected. Use labels for categories.",
+        "returns": "A Cartesian chart option.",
+        "example": "(@ (%time-scale :minute))",
+        "signatures": [
+          [
+            "scale"
+          ]
+        ],
+        "parameters": {
+          "scale": {
+            "type": "scale",
+            "description": "A numeric axis or elapsed time scale."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "y-axis": {
+        "summary": "Set a value scale, suffix or both. Default limits include all observations. Explicit limits must include the bar baseline and all values. Radial scales start at zero.",
+        "returns": "A chart option for one value axis.",
+        "example": "(@ :left (%axis 0 200 4 number->string) (%unit \"bpm\"))",
+        "signatures": [
+          [
+            "side",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "side": {
+            "type": "symbol",
+            "description": ":left or :right."
+          },
+          "options": {
+            "type": "series options",
+            "description": "An optional numeric axis and unit."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "unit": {
+        "summary": "Append a unit to formatted readings on a value axis. Tick labels use the axis formatter.",
+        "returns": "A y-axis option.",
+        "example": "(@ \"km/h\")",
+        "signatures": [
+          [
+            "text"
+          ]
+        ],
+        "parameters": {
+          "text": {
+            "type": "string",
+            "description": "Nonempty display text."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "time-scale": {
+        "summary": "Format elapsed times as minutes and seconds with hours as needed. The input unit applies to numeric X values. No time zone conversion is performed.",
+        "returns": "An x-axis scale.",
+        "example": "(@ :second)",
+        "signatures": [
+          [
+            "interval"
+          ]
+        ],
+        "parameters": {
+          "interval": {
+            "type": "symbol",
+            "description": ":second, :minute or :hour."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "zoom": {
+        "summary": "Enable two-finger pinch and pan on a Cartesian plot. The default event is (chart-zoom key factor old-x new-x). Apply the change to your X window in the reducer.",
+        "returns": "A chart option. Centers are local logical X coordinates.",
+        "example": "(@ :horizontal (fn [k a b] (list :zoom k a b)))",
+        "signatures": [
+          [
+            "direction"
+          ],
+          [
+            "direction",
+            "change"
+          ]
+        ],
+        "parameters": {
+          "direction": {
+            "type": "symbol",
+            "description": ":horizontal."
+          },
+          "change": {
+            "type": "procedure",
+            "description": "Receives incremental scale and the previous and current local X midpoints."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "color": {
+        "summary": "Override the series color in the plot, selected readout and legend.",
+        "returns": "A series option.",
+        "example": "(@ #x82eafc)",
+        "signatures": [
+          [
+            "rgb"
+          ]
+        ],
+        "parameters": {
+          "rgb": {
+            "type": "integer",
+            "description": "RGB from #x000000 through #xffffff."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "curve": {
+        "summary": "Choose straight, stepped or monotone interpolation. Selection always uses the original readings.",
+        "returns": "A line-series option.",
+        "example": "(@ :monotone)",
+        "signatures": [
+          [
+            "mode"
+          ]
+        ],
+        "parameters": {
+          "mode": {
+            "type": "symbol",
+            "description": ":linear, :stepped or :monotone."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "axis-side": {
+        "summary": "Map this series to one of the two value axes. The left axis is the default.",
+        "returns": "A Cartesian series option.",
+        "example": "(@ :right)",
+        "signatures": [
+          [
+            "side"
+          ]
+        ],
+        "parameters": {
+          "side": {
+            "type": "symbol",
+            "description": ":left or :right."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "orientation": {
+        "summary": "Draw horizontal bars or use the default vertical layout. Horizontal mode supports grouped signed bars with one value axis.",
+        "returns": "A chart option.",
+        "example": "(@ :horizontal)",
+        "signatures": [
+          [
+            "direction"
+          ]
+        ],
+        "parameters": {
+          "direction": {
+            "type": "symbol",
+            "description": ":horizontal or :vertical."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "slice-colors": {
+        "summary": "Assign colors to pie, doughnut or polar area slices in data order. A shorter sequence cycles.",
+        "returns": "A chart option.",
+        "example": "(@ '(#x82eafc #xff7880 #xc6fa55))",
+        "signatures": [
+          [
+            "paints"
+          ]
+        ],
+        "parameters": {
+          "paints": {
+            "type": "list",
+            "description": "Nonempty list of RGB integers."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "line-series": {
+        "summary": "Connect signed values or strictly increasing (x y) samples. Combine with bars, scatter or bubbles. Use timeline for missing observations and high-density data.",
+        "returns": "A reusable chart series.",
+        "example": "(@ \"Pulse\" '((0 120) (3 138)) (%curve :monotone))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color, curve and axis-side."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "bar-series": {
+        "summary": "Compare signed values or increasing (x y) samples against zero. Multiple bar series group side by side.",
+        "returns": "A reusable chart series.",
+        "example": "(@ \"Change\" '(-2 5 4) (%color #x83f6a4))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side settings."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "scatter-series": {
+        "summary": "Draw individual (x y) observations in source order. Repeated and irregular X positions are allowed.",
+        "returns": "A reusable chart series.",
+        "example": "(@ \"Pace\" '((1 5) (2 7) (1 8)))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side settings."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "bubble-series": {
+        "summary": "Plot (x y radius) observations. Radius uses positive logical units capped at 32 for drawing. The readout retains the source radius.",
+        "returns": "A reusable chart series.",
+        "example": "(@ \"Effort\" '((5 130 7) (7 155 12)))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side settings."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "radar": {
+        "summary": "Compare 3 to 64 nonnegative dimensions on a shared radial scale. Overlay several radar series with matching counts.",
+        "returns": "A reusable radar series.",
+        "example": "(@ \"Fitness\" '(72 68 90 83))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "pie": {
+        "summary": "Split a disk by nonnegative magnitude. Disable individual slices using legend category names. A zero total has no sectors.",
+        "returns": "A single partition series for chart.",
+        "example": "(@ \"Macros\" '(45 25 30))",
+        "signatures": [
+          [
+            "name",
+            "samples"
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "doughnut": {
+        "summary": "Show proportions around a total. Use labels for categories and slice-colors for the individual sectors. The center ignores taps.",
+        "returns": "A single ring series for chart.",
+        "example": "(@ \"Calories\" '(880 460 570))",
+        "signatures": [
+          [
+            "name",
+            "samples"
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          }
+        },
+        "since": "0.6.0"
+      },
+      "polar-area": {
+        "summary": "Give all visible categories equal angles with radii proportional to nonnegative values. Supply labels for keyboard inspection.",
+        "returns": "A single polar series for chart.",
+        "example": "(@ \"Zones\" '(10 35 18 9 2))",
+        "signatures": [
+          [
+            "name",
+            "samples"
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Stable, unique series name."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite observations in data order."
+          }
+        },
+        "since": "0.6.0"
       }
     }
   }

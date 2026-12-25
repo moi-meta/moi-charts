@@ -185,6 +185,112 @@
   (expect (< (abs (- 1 (+ (caddr a) (caddr b)))) .00001))
   (expect-raises error? (charts/pinchable data 0 theme/night :ltr list (detail 5))))
 
+(defn tap-chart [v x y]
+  (let [t (screen/mount v 360 265)]
+    (screen/send! t (list :down x y 0))
+    (screen/send! t (list :up x y .01))))
+
+(defn sectors [hidden]
+  (charts/chart :ring
+    (charts/title "Fuel")
+    (charts/labels '("Fruit" "Grain"))
+    (charts/doughnut "Food" '(50 50))
+    (charts/legend :bottom hidden (fn [name] (list :hide name)))
+    (charts/animate :spring)))
+
+(test "Sector angles, empty centers and RTL match the painted wedges"
+  (def pie (charts/chart :share (charts/pie "Food" '(20 20))))
+  (def ring (charts/chart :share (charts/doughnut "Food" '(20 20))))
+  (expect (tap-chart pie 225 160) => '(chart-select share "Food" 0))
+  (expect (tap-chart (view/direction :rtl pie) 225 160) => '(chart-select share "Food" 1))
+  (expect (not (tap-chart ring 180 160)))
+  (expect (tap-chart ring 110 160) => '(chart-select share "Food" 1))
+  (expect (not (tap-chart (charts/chart :empty (charts/polar-area "Zero" '(0 0))) 250 160))))
+
+(test "Checkboxes toggle slices, interrupted visibility keeps the model in charge"
+  (def t (screen/mount (sectors '()) 360 313))
+  (expect (screen/role t :ring) => :slider)
+  (expect (screen/role t "Fruit") => :checkbox)
+  (expect (screen/tap! t "Fruit" .2) => '(hide "Fruit"))
+  (screen/render! t (sectors '("Fruit")) 360 313)
+  (expect (screen/role t :ring) => :button)
+  (expect (view/node-description (screen/node t :ring)) => "Grain  50")
+  (screen/advance! t .05)
+  (screen/render! t (sectors '()) 360 313)
+  (screen/advance! t 2)
+  (expect (not (view/animating? t)))
+  (screen/render! t (sectors '("Fruit" "Grain")) 360 313)
+  (expect (screen/role t :ring) => :label)
+  (expect (screen/tap! t "Grain" 3) => '(hide "Grain"))
+  (view/set-reduced-motion! t #t)
+  (screen/render! t (sectors '()) 360 313)
+  (expect (not (view/animating? t))))
+
+(test "Mixed charts keep raw sample identity and inspect both axes"
+  (def chart
+    (charts/chart :sleep
+      (charts/labels '("M" "T" "W"))
+      (charts/line-series "Score" '(60 70 80) (charts/axis-side :right) (charts/curve :monotone))
+      (charts/bar-series "Sleep" '(7 8 9))
+      (charts/y-axis :left (charts/unit "hr"))
+      (charts/tooltip :shared)
+      (charts/selection "Sleep" 1 (fn [name i] (list :pick name i)))))
+  (def t (screen/mount chart 360 265))
+  (expect (view/node-description (screen/node t :sleep)) => "T   Score 70   Sleep 8 hr")
+  (screen/send! t '(key tab))
+  (expect (screen/send! t '(key home)) => '(pick "Score" 0))
+  (expect (screen/send! t '(key right)) => '(pick "Sleep" 2))
+  (expect (tap-chart chart 180 201) => '(pick "Sleep" 1)))
+
+(test "Nearest points, bubble radii, signed horizontal bars and fixed X windows"
+  (def points (charts/chart :dots (charts/scatter-series "S" '((3 20) (3 10) (5 15)))
+      (charts/bubble-series "B" '((4 15 13)))))
+  (def bars (charts/chart :bars (charts/orientation :horizontal)
+      (charts/bar-series "Delta" '(-10 10))))
+  (def clipped (charts/chart :window (charts/line-series "P" '(1 2 3))
+      (charts/x-axis (charts/axis 1 2 1 number->string))
+      (charts/zoom :horizontal)))
+  (def t (screen/mount clipped 360 265))
+  (expect (tap-chart points 194 150) => '(chart-select dots "B" 0))
+  (expect (tap-chart points 61 78) => '(chart-select dots "S" 0))
+  (expect (not (tap-chart points 70 156)))
+  (expect (tap-chart bars 114 108) => '(chart-select bars "Delta" 0))
+  (expect (tap-chart bars 275 192) => '(chart-select bars "Delta" 1))
+  (expect (view/node-description (screen/node t :window)) => "1   P 2")
+  (screen/send! t '(contact-down 1 60 100 .1))
+  (screen/send! t '(contact-down 2 140 100 .11))
+  (expect (map (fn [v] (exact (round v))) (cddr (screen/send! t '(contact-move 2 220 100 .2)))) => '(2 100 140)))
+
+(test "Hidden entries, same-X observations and keyboard navigation use original indices"
+  (def plot
+    (charts/chart :cloud
+      (charts/tooltip :shared)
+      (charts/scatter-series "S" '((1 5) (1 8) (2 3)))
+      (charts/selection "S" 1 (fn [name i] (list :selected name i)))))
+  (def t (screen/mount plot 360 265))
+  (expect (view/node-description (screen/node t :cloud)) => "1   S 8")
+  (screen/send! t '(key tab))
+  (expect (screen/send! t '(key right)) => '(selected "S" 2))
+  (screen/send! t '(down 54 130 .1))
+  (expect (not (screen/send! t '(move 300 130 .2))))
+  (expect (not (screen/send! t '(up 300 130 .3))))
+  (screen/render! t (charts/chart :cloud (charts/radar "Fit" '(1 2 3 4))) 360 265)
+  (expect (screen/send! t '(key end)) => '(chart-select cloud "Fit" 3)))
+
+(test "Malformed declarations fail before layout"
+  (expect-raises error? (charts/chart :none (charts/title "T")))
+  (expect-raises error? (charts/chart :bad (charts/line-series "T" '(1)) (charts/pie "X" '(1))))
+  (expect-raises error? (charts/chart :bad (charts/labels '("A" "B")) (charts/bar-series "T" '(1))))
+  (expect-raises error? (charts/chart :bad (charts/bar-series "S" '(1)) (charts/line-series "S" '(1))))
+  (expect-raises error? (charts/chart :bad (charts/radar "Fit" '(1 2))))
+  (expect-raises error? (charts/pie "T" '(2 -2)))
+  (expect-raises error? (charts/bubble-series "B" '((4 1 0))))
+  (expect-raises error? (charts/scatter-series "S" '((+inf.0 0))))
+  (expect-raises error? (charts/line-series "S" '((1 2) (1 4))))
+  (expect-raises error? (charts/bar-series "A" '(1) (charts/color 0) (charts/color 1)))
+  (expect-raises error? (charts/chart :a (charts/bar-series "A" '(2))
+      (charts/y-axis :left (charts/axis 1 3 2 number->string)))))
+
 (defevent update [index event]
   (on :pick [i]
     => i)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Compose series, axes, headings and interactions with `chart`. Keep using the existing timelines, gauges, trends and painters.
+- Compare signed grouped bars, mixed plots, scatter and bubble data. Add radar, pie, doughnut and polar area charts.
+- Inspect marks with pointer, touch or keyboard. Control selection and animated legend checkboxes through your own model.
+- Explore five new Insights reports in Motion. Run the mixed-chart benchmark to measure frame intervals and preparation separately.
+
 ## 0.5.0
 
 - Use moi 2.7.0 multi-touch for pinch zoom and two-finger pan. Keep arrows, Home, End and single-finger scrubbing on visible samples.

@@ -1,22 +1,90 @@
 # moi-charts
 
-**0.5.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.5.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.5.0) · [Release notes](CHANGELOG.md)
+**0.6.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.6.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.6.0) · [Release notes](CHANGELOG.md)
 
-Pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
+Open **Insights** in Motion to compare nutrition, fitness, pace, recovery and heart rate zones. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
-[![Linked heart rate and energy plots in Motion](gallery/tests/baselines/range.png)](gallery/activity/dashboard.moi)
+[![Sleep and recovery in Motion](gallery/tests/baselines/recovery.png)](gallery/activity/dashboard.moi)
 
 ## Install
 
 Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
 
 ```sh
-moi add moi-charts@0.5.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@0.6.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
 
 **Targets** Windows x64, Linux x64, macOS Apple silicon and Intel, Android ARM64 and x86-64. macOS follows the SDK's preview status.
+
+## Compose a chart
+
+Save this as `main.moi`. Hover or tap a bar or point, or use Tab and the arrow keys to inspect each reading. Toggle a legend checkbox to hide a series. The model remembers which reading to restore when its series returns.
+
+```scheme
+(import
+  moi/view
+  moi-charts:charts)
+
+(defstruct Report {
+  .name "Sleep"
+  .index 1
+  .hidden '()
+})
+
+(defevent update [state event]
+  (on :pick [name index]
+    => (Report-update state {.name name .index index}))
+  (on :toggle [name]
+    => (let [hidden state.hidden]
+         (Report-update state {
+           .hidden (if (member name hidden)
+                       (remove name hidden)
+                       (cons name hidden))
+         })))
+  (else => state))
+
+(defview report [state]
+  (charts/chart :recovery
+    (charts/title "Sleep and recovery")
+    (charts/labels '("Mon" "Tue" "Wed" "Thu"))
+    (charts/y-axis :left (charts/unit "h"))
+    (charts/y-axis :right (charts/axis 0 100 4 number->string))
+    (charts/bar-series "Sleep" '(7 8 6 9)
+      (charts/color #x82abff))
+    (charts/line-series "Score" '(77 86 55 92)
+      (charts/axis-side :right)
+      (charts/curve :monotone))
+    (charts/selection state.name state.index
+      (fn [name i] (list :pick name i)))
+    (charts/legend :bottom state.hidden
+      (fn [name] (list :toggle name)))
+    (charts/tooltip :shared)
+    (charts/animate :spring)))
+
+(view/run (Report-new {}) update report)
+```
+
+`charts/chart` accepts a stable key followed by series and options in any order. Reuse series values across view updates when the data is unchanged. The result is a view. Give it at least 264 logical units of height plus 48 per legend row. With a legend, the plot keeps your key inside a column. Use `charts/chart-theme` with a [palette](#color-and-units) to share your app's colors, font and value formatter.
+
+| Series | Input | Example |
+| --- | --- | --- |
+| `line-series` | Signed values or strictly increasing XY pairs. Use `curve` with `:linear`, `:stepped` or `:monotone`. | `(charts/line-series "km" '(5 3 6))` |
+| `bar-series` | Signed values or ascending XY pairs. Adjacent series form groups. | `(charts/bar-series "Change" '(-2 1 4))` |
+| `scatter-series` | XY pairs in source order. X may repeat. | `(charts/scatter-series "Run" '((3 5) (3 9)))` |
+| `bubble-series` | X, Y and positive radius in logical units. Drawing caps the radius at 32 or the available space. | `(charts/bubble-series "Load" '((2 5 8) (4 9 12)))` |
+| `radar` | 3–64 nonnegative values. Overlays share their spoke count and scale. | `(charts/radar "Now" '(88 67 72 76))` |
+| `pie`, `doughnut`, `polar-area` | One series of nonnegative values. Pie and doughnut divide by amount. Polar area uses equal angles and scales each radius by value. | `(charts/doughnut "Food" '(972 648 540))` |
+
+- **Categories.** Use `(charts/labels '("A" "B" "C"))` with one label per sample. Category samples use zero-based X. A sector chart uses unique category names for its checkboxes. Choose slice colors with `(charts/slice-colors '(#x83f6a4 #x81afff #xff7880))`. The colors repeat if needed.
+- **Value axes.** Combine lines, bars, scatter and bubbles. Set `color` and `axis-side` inside each series. The default Y range includes hidden readings so toggling a series preserves scale. A fixed Y axis must contain the data and the zero baseline for bars. Radial scales start at zero. Use `(charts/orientation :horizontal)` with bars and a single value axis.
+- **Elapsed time.** Use `(charts/x-axis (charts/time-scale :minute))` to format numeric X values as elapsed time. Input units are `:second`, `:minute` or `:hour`. Alternatively, pass a numeric `axis` to set the visible X window. Use a [timeline](#plot-measured-times) for gaps, linked scrubbing or large datasets.
+- **Selection.** Hover and touch preview the nearest mark. A tap commits a hit. Arrows, Home and End inspect visible samples in series order. The accessible description includes the selected value even with `(charts/tooltip :none)`. Choose `:nearest` for one reading or `:shared` for readings at the same X. If the selection is hidden or outside the window, the first visible reading becomes the fallback. Without a callback, expect `(chart-select key name index)`.
+- **Legend.** Choose `:top`, `:bottom` or `:none`. The short form emits `(chart-toggle key name)`. The model decides which names are hidden. Group names are series names, or slice labels for a sector chart. Hide and show transitions support `:tween`, `:spring` and `:none`. Entries beyond 64 change immediately. Reduced motion skips the transition.
+- **Zoom.** For Cartesian X windows use `(charts/zoom :horizontal)`. Your reducer receives `(chart-zoom key factor old-x new-x)` or supply a callback taking the last three arguments. The midpoints are local logical X coordinates. Apply the factor to your domain and update the window via `x-axis`. Add accessible controls for zoom and reset. The specialized timeline wrapper below supplies normalized anchors.
+
+[Motion Insights](gallery/activity/dashboard.moi) demonstrates [nutrition](gallery/tests/baselines/nutrition.png), [fitness](gallery/tests/baselines/fitness.png), [running](gallery/tests/baselines/pace.png), [recovery](gallery/tests/baselines/recovery.png) and [zones](gallery/tests/baselines/zones.png). Each report uses illustrative data.
 
 ## Plot measured times
 
@@ -250,3 +318,14 @@ For a streaming measurement copy [tests/stream](tests/stream) into a temporary d
 | SDL GPU with Direct3D 12 | 16.03 ms | 29.29 ms | 29 | 235,869 |
 
 [MIT license](LICENSE)
+
+### Mixed chart benchmark
+
+Build the same stream fixture in release mode. Set `MOI_CHART_CASE=mixed` in the process environment before launching it. Every tick rebuilds 32 signed bars and a 32-point monotone curve, a second axis, shared tooltip, selection and legend. The fixture measures construction separately from the interval between distinct paint callbacks. The original timeline benchmark remains the default.
+
+On Windows x64 (Xeon E-2176M, Chez 10.4.1), one 180-interval run per renderer gave the following results at 60 requested updates per second. Scheme allocation includes the rest of the frame. These are callback intervals, not input or display latency.
+
+| Renderer | Mean construction | Median interval | 95th percentile | Scheme bytes per paint |
+| --- | ---: | ---: | ---: | ---: |
+| Direct3D 11 | 1.41 ms | 16.68 ms | 17.66 ms | 685,947 |
+| SDL GPU, Direct3D 12 | 1.23 ms | 16.89 ms | 18.03 ms | 715,844 |
