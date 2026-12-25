@@ -1,8 +1,8 @@
 # moi-charts
 
-**0.6.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.6.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.6.0) · [Release notes](CHANGELOG.md)
+**0.7.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.7.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.7.0) · [Release notes](CHANGELOG.md)
 
-Open **Insights** in Motion to compare nutrition, fitness, pace, recovery and heart rate zones. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
+Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones and training volume. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
 [![Sleep and recovery in Motion](gallery/tests/baselines/recovery.png)](gallery/activity/dashboard.moi)
 
@@ -11,7 +11,7 @@ Open **Insights** in Motion to compare nutrition, fitness, pace, recovery and he
 Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
 
 ```sh
-moi add moi-charts@0.6.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@0.7.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
@@ -84,7 +84,44 @@ Save this as `main.moi`. Hover or tap a bar or point, or use Tab and the arrow k
 - **Legend.** Choose `:top`, `:bottom` or `:none`. The short form emits `(chart-toggle key name)`. The model decides which names are hidden. Group names are series names, or slice labels for a sector chart. Hide and show transitions support `:tween`, `:spring` and `:none`. Entries beyond 64 change immediately. Reduced motion skips the transition.
 - **Zoom.** For Cartesian X windows use `(charts/zoom :horizontal)`. Your reducer receives `(chart-zoom key factor old-x new-x)` or supply a callback taking the last three arguments. The midpoints are local logical X coordinates. Apply the factor to your domain and update the window via `x-axis`. Add accessible controls for zoom and reset. The specialized timeline wrapper below supplies normalized anchors.
 
-[Motion Insights](gallery/activity/dashboard.moi) demonstrates [nutrition](gallery/tests/baselines/nutrition.png), [fitness](gallery/tests/baselines/fitness.png), [running](gallery/tests/baselines/pace.png), [recovery](gallery/tests/baselines/recovery.png) and [zones](gallery/tests/baselines/zones.png). Each report uses illustrative data.
+[Motion Insights](gallery/activity/dashboard.moi) demonstrates [nutrition](gallery/tests/baselines/nutrition.png), [fitness](gallery/tests/baselines/fitness.png), [running](gallery/tests/baselines/pace.png), [recovery](gallery/tests/baselines/recovery.png) [zones](gallery/tests/baselines/zones.png) and [volume](gallery/tests/baselines/volume.png). Each report uses illustrative data.
+
+## Scales and styling
+
+Open **Insights → Volume** in [Motion](gallery/activity/dashboard.moi). January and February occupy different widths because the chart uses real month boundaries. The power plot spaces 1, 10 and 100 seconds equally, so you can inspect short sprints and long runs on one axis. Select a point to change the detail view. Hover previews stay local to the plot.
+
+[![Training volume, month boundaries and a logarithmic effort chart](gallery/tests/baselines/volume.png)](gallery/activity/dashboard.moi)
+
+In a view with `moi-charts:charts` imported, use an automatic value scale and pass a fixed axis to restrict the horizontal window.
+
+```scheme
+(charts/chart :effort
+  (charts/title "Power by effort duration")
+  (charts/x-axis (charts/log-scale (charts/axis 1 1000 3 number->string)))
+  (charts/y-axis :left (charts/linear-scale 5) (charts/unit "W"))
+  (charts/grid-lines :both)
+  (charts/tick-style 13)
+  (charts/line-series "Power" '((1 780) (10 620) (60 415) (300 322))
+    (charts/color #x81afff)
+    (charts/point-shape :diamond 5)
+    (charts/line-style 2 7 4)
+    (charts/gradient #x81afff #x1a1d29)))
+```
+
+| Use | Scale | Behavior |
+| --- | --- | --- |
+| A numeric axis | `(charts/linear-scale 5)` | Round outward to decimal steps. Flat series still have a visible domain. |
+| Ratios and wide ranges | `(charts/log-scale)` | Use positive values and limits. A bar or radial value axis needs zero, so it cannot be logarithmic. |
+| Named X positions | `(charts/category-scale days 2)` | Label every second category or a wider multiple when space is tight. All observations remain selectable. Use this inside `x-axis` in place of `labels`. |
+| UTC timestamps | `(charts/calendar-scale :month 6)` | X values are exact Unix seconds, years 1–9999. Choose `:auto`, `:second`, `:minute`, `:hour`, `:day`, `:week`, `:month` or `:year`. Weeks start on Monday. |
+| Elapsed durations | `(charts/time-scale :minute)` | Inputs are elapsed minutes. No time zone or date conversion. |
+
+Linear, log and calendar scales take an optional interval target from 1 to 64 (default 4), then an optional one-argument string formatter. Automatic bounds can add an interval. An explicit `axis` replaces both arguments and provides the limits, interval count and formatter. Calendar ticks stay aligned inside that window. Value axes on opposite sides have independent tick counts. Formatters receive data values, including the original reading in a tooltip. Use `moi-charts/scale` for pure `linear-ticks`, `log-ticks`, `calendar-ticks` and `calendar-label` calculations outside a view.
+
+- **Guides and labels.** `grid-lines` accepts `:x`, `:y`, `:both` or `:none` and an optional RGB color. Radar uses X for spokes and Y for rings. `tick-style` takes a size from 8 to 48 and an optional RGB color. The default follows theme caption size. The chart measures text and skips labels that would overlap, including in [right-to-left layouts](gallery/tests/baselines/rtl-large.png).
+- **Series.** Choose `:circle`, `:square`, `:diamond`, `:triangle` or `:none` with `point-shape`. Pass a radius from 1 to 12. Scatter points must stay visible. `line-style` takes a stroke width and an optional dash and gap in logical units. Use it on lines and radar. `gradient` takes two RGB colors for a bar, radar fill or the area below a line. Line backgrounds paint in series order before gridlines and marks.
+- **Interaction.** `(charts/animate :tween .24 :ease-out)` sets the duration in seconds and easing for interrupted legend changes. Easing can also be `:linear`, `:ease-in` or `:ease-in-out`. Reduced motion skips the transition.
+- **Custom details.** Add `(charts/tooltip-view (fn [series index text] (view/label :detail text)))` with `moi/view` imported. Allow 44 additional logical units for the 40-unit row and gap. The view follows committed selection through the model, including keyboard changes. Pair it with `(charts/tooltip :none)` to suppress the built-in visual readout. The chart still announces the selected value. For shared readings use `:shared`.
 
 ## Plot measured times
 
@@ -319,7 +356,7 @@ For a streaming measurement copy [tests/stream](tests/stream) into a temporary d
 
 [MIT license](LICENSE)
 
-### Mixed chart benchmark
+### Mixed chart benchmark in 0.6.0
 
 Build the same stream fixture in release mode. Set `MOI_CHART_CASE=mixed` in the process environment before launching it. Every tick rebuilds 32 signed bars and a 32-point monotone curve, a second axis, shared tooltip, selection and legend. The fixture measures construction separately from the interval between distinct paint callbacks. The original timeline benchmark remains the default.
 
@@ -329,3 +366,20 @@ On Windows x64 (Xeon E-2176M, Chez 10.4.1), one 180-interval run per renderer ga
 | --- | ---: | ---: | ---: | ---: |
 | Direct3D 11 | 1.41 ms | 16.68 ms | 17.66 ms | 685,947 |
 | SDL GPU, Direct3D 12 | 1.23 ms | 16.89 ms | 18.03 ms | 715,844 |
+
+### Scale and style benchmarks in 0.7.0
+
+Use the release fixture above with `MOI_CHART_CASE=styled` for gradient bars, diamond markers, a dashed monotone line and a logarithmic right axis. The styled case changes the scale calculation too. Compare the two mixed rows to isolate the version change.
+
+On Windows x64, Xeon E-2176M, Chez 10.4.1, the table gives the median of three runs of each workload, alternating versions and renderers. Each release process recorded 180 intervals after warmup at 60 requested updates per second. Intervals are between paint callbacks. Allocation includes the whole frame.
+
+| Renderer | Workload | Mean preparation | Median interval | P95 interval | Bytes per paint |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Direct3D 11 | 0.6.0 mixed | 1.36 ms | 16.65 ms | 17.65 ms | 688,277 |
+| Direct3D 11 | 0.7.0 mixed | 1.41 ms | 16.66 ms | 17.62 ms | 705,825 |
+| Direct3D 11 | 0.7.0 styled | 1.39 ms | 16.65 ms | 17.45 ms | 575,415 |
+| SDL GPU | 0.6.0 mixed | 1.26 ms | 15.91 ms | 30.04 ms | 687,447 |
+| SDL GPU | 0.7.0 mixed | 1.29 ms | 15.83 ms | 30.39 ms | 707,990 |
+| SDL GPU | 0.7.0 styled | 1.30 ms | 15.85 ms | 30.26 ms | 578,207 |
+
+Mixed-chart allocation grew by about 3%. GPU pacing varied across sessions and remains open for investigation. The host benchmark also measures tick generation and date formatting. Over 20,000 calls each on the same machine, linear ticks took 2.57 µs per call, logarithmic ticks 4.41 µs, UTC monthly ticks 7.04 µs and UTC labels 8.68 µs.

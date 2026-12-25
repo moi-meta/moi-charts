@@ -8,7 +8,9 @@
           x-axis y-axis unit time-scale zoom
           color curve axis-side orientation slice-colors
           line-series bar-series scatter-series bubble-series radar
-          pie doughnut polar-area)
+          pie doughnut polar-area linear-scale log-scale
+          calendar-scale category-scale grid-lines tick-style point-shape
+          line-style gradient tooltip-view)
   (import (chezscheme) (except (moi-charts scale) zoom) (prefix (moi theme) theme/)
           (prefix (moi canvas) canvas/) (prefix (moi layout) layout/)
           (prefix (moi view) view/) (prefix (moi motion) motion/))
@@ -775,7 +777,7 @@
   ;; Composition. Options are typed values, never application messages.
   (define-record-type clause (fields tag value))
   (define-record-type layer-spec
-    (fields kind name data color side mode segments))
+    (fields kind name data color side mode segments options))
   (define (finite-number? v) (and (real? v) (finite? (inexact v))))
   (define (one-of who value choices)
     (unless (memq value choices) (error who "expected one of" choices value))
@@ -803,7 +805,75 @@
   (define (axis-side side) (one-of 'axis-side side '(left right)))
   (define (orientation direction) (one-of 'orientation direction '(horizontal vertical)))
   (define (tooltip mode) (one-of 'tooltip mode '(nearest shared none)))
-  (define (animate mode) (one-of 'animate mode '(spring tween none)))
+  ;; Declarative scales keep the caller's raw values and formatters separate
+  ;; from the coordinates used by the marks. An axis fixes the window.
+  (define-record-type scale-spec (fields kind unit intervals axis format))
+  (define (scale-option who kind unit options)
+    (let* ([limit (if (null? options) 4 (car options))]
+           [fmt (and (= (length options) 2) (cadr options))])
+      (unless (or (and (ticks? limit) (null? (cdr options)))
+                  (and (fixnum? limit) (<= 1 limit 64)
+                       (or (< (length options) 2) (callback? fmt 1))))
+        (error who "expected optional interval count and formatter, or a fixed axis"))
+      (make-scale-spec kind unit (if (ticks? limit) (ticks-intervals limit) limit)
+        (and (ticks? limit) limit) (if (ticks? limit) (ticks-formatter limit) fmt))))
+  (define (linear-scale . options) (scale-option 'linear-scale 'linear #f options))
+  (define (log-scale . options) (scale-option 'log-scale 'log #f options))
+  (define (calendar-scale unit . options)
+    (unless (memq unit '(auto second minute hour day week month year))
+      (error 'calendar-scale "expected auto, second, minute, hour, day, week, month or year"))
+    (scale-option 'calendar-scale 'calendar unit options))
+  (define category-scale
+    (case-lambda
+      [(names) (category-scale names 1)]
+      [(names stride)
+       (unless (and (fixnum? stride) (positive? stride))
+         (error 'category-scale "expected positive label stride"))
+       (make-clause 'categories (cons (clause-value (labels names)) stride))]))
+  (define grid-lines
+    (case-lambda
+      [(direction) (grid-lines direction #f)]
+      [(direction rgb)
+       (unless (and (memq direction '(x y both none)) (or (not rgb) (color? rgb)))
+         (error 'grid-lines "expected x, y, both or none and an optional RGB color"))
+       (make-clause 'grid-lines (cons direction rgb))]))
+  (define tick-style
+    (case-lambda
+      [(size) (tick-style size #f)]
+      [(size rgb)
+       (unless (and (finite-number? size) (<= 8 size 48) (or (not rgb) (color? rgb)))
+         (error 'tick-style "expected size 8 to 48 and an optional RGB color"))
+       (make-clause 'tick-style (cons size rgb))]))
+  (define point-shape
+    (case-lambda
+      [(shape) (point-shape shape 4)]
+      [(shape radius)
+       (unless (and (memq shape '(circle square diamond triangle none))
+                    (finite-number? radius) (<= 1 radius 12))
+         (error 'point-shape "expected circle, square, diamond, triangle or none and radius 1 to 12"))
+       (make-clause 'point-shape (cons shape radius))]))
+  (define line-style
+    (case-lambda
+      [(width) (line-style width #f #f)]
+      [(width dash gap)
+       (unless (and (finite-number? width) (<= .5 width 16)
+                    (or (and (not dash) (not gap))
+                        (and (finite-number? dash) (finite-number? gap)
+                             (<= 1 dash 1024) (<= 1 gap 1024))))
+         (error 'line-style "expected width 0.5 to 16 and optional dash and gap lengths 1 to 1024"))
+       (make-clause 'line-style (list width dash gap))]))
+  (define (gradient start end)
+    (unless (and (color? start) (color? end)) (error 'gradient "expected two RGB colors"))
+    (make-clause 'gradient (cons start end)))
+  (define (tooltip-view render)
+    (unless (callback? render 3) (error 'tooltip-view "expected (series index description) view builder"))
+    (make-clause 'tooltip-view render))
+  (define animate
+    (case-lambda
+      [(mode) (one-of 'animate mode '(spring tween none))]
+      [(mode seconds easing)
+       (unless (eq? mode 'tween) (error 'animate "duration and easing apply to tween"))
+       (make-clause 'animate (motion/tween seconds easing))]))
   (define (time-scale interval) (one-of 'time-scale interval '(second minute hour)))
   (define (chart-theme style)
     (unless (colors? style) (error 'chart-theme "expected a palette"))
@@ -816,15 +886,19 @@
       (error 'slice-colors "expected RGB colors"))
     (make-clause 'slice-colors (list->vector paints)))
   (define (x-axis scale)
-    (unless (or (ticks? scale) (and (clause? scale) (eq? (clause-tag scale) 'time-scale)))
-      (error 'x-axis "expected axis or time-scale"))
-    (make-clause 'x-axis scale))
+    (cond [(and (clause? scale) (eq? (clause-tag scale) 'categories)) scale]
+          [(or (ticks? scale) (scale-spec? scale)
+               (and (clause? scale) (eq? (clause-tag scale) 'time-scale)))
+           (make-clause 'x-axis scale)]
+          [else (error 'x-axis "expected axis, numeric, category or time scale")]))
   (define (y-axis side . options)
+    (define (value-scale? opt)
+      (or (ticks? opt) (and (scale-spec? opt) (memq (scale-spec-kind opt) '(linear log)))))
     (unless (memq side '(left right)) (error 'y-axis "expected left or right"))
-    (let ([scales (filter ticks? options)])
+    (let ([scales (filter value-scale? options)])
       (when (> (length scales) 1) (error 'y-axis "expected at most one axis"))
       (make-clause side (cons (and (pair? scales) (car scales))
-        (setting (options-of 'y-axis '(unit) (remp ticks? options)) 'unit "")))))
+        (setting (options-of 'y-axis '(unit) (remp value-scale? options)) 'unit "")))))
   (define (callback? f n)
     (and (procedure? f) (logbit? n (procedure-arity-mask f))))
   (define (selection name index change)
@@ -849,7 +923,9 @@
   ;; Preserve declaration order, even for coincident scatter points.
   (define (make-series kind name samples options)
     (define opts (options-of kind
-      (case kind [(line) '(color curve axis-side)] [(radar) '(color)]
+      (case kind [(line) '(color curve axis-side line-style point-shape gradient)]
+        [(radar) '(color line-style point-shape gradient)] [(bar) '(color gradient axis-side)]
+        [(scatter) '(color axis-side point-shape)]
         [(pie doughnut polar) '()] [else '(color axis-side)]) options))
     (define mode (setting opts 'curve 'linear))
     (define (point sample i)
@@ -867,6 +943,8 @@
     (let ([ps (map point samples (iota (length samples)))])
       (when (and (eq? kind 'radar) (not (<= 3 (length ps) 64)))
         (error kind "radar requires 3 to 64 spokes"))
+      (when (and (eq? kind 'scatter) (eq? (car (setting opts 'point-shape '(circle))) 'none))
+        (error 'scatter "scatter points must be visible"))
       (make-layer-spec kind (string->immutable-string name) (list->vector ps)
         (setting opts 'color #f) (setting opts 'axis-side 'left) mode
         (and (eq? kind 'line)
@@ -875,7 +953,7 @@
              (xy-segments
                (if (eq? mode 'monotone)
                    (map (lambda (p) (list (car p) (inexact (cadr p)))) ps)
-                   ps) mode)))))
+                   ps) mode)) opts)))
   (define (line-series name samples . options) (make-series 'line name samples options))
   (define (bar-series name samples . options) (make-series 'bar name samples options))
   (define (scatter-series name samples . options) (make-series 'scatter name samples options))
@@ -885,7 +963,7 @@
   (define (doughnut name samples) (make-series 'doughnut name samples '()))
   (define (polar-area name samples) (make-series 'polar name samples '()))
 
-  ;; A observation always refers to the source sample. A legend entry controls
+  ;; An observation always refers to the source sample. A legend entry controls
   ;; one whole series, or one sector when a single series is partitioned.
   (define-record-type observation (fields series index group point))
   (define (data-name d) (layer-spec-name (observation-series d)))
@@ -900,10 +978,76 @@
                  (and (not (hashtable-contains? seen s))
                       (begin (hashtable-set! seen s #t) #t))) strings)))
   (define (tick-text value)
-    (let ([rounded (/ (exact (round (* value 100))) 100)])
-      (if (integer? rounded) (number->string rounded) (number->string (inexact rounded)))))
+    (cond [(integer? value) (number->string (exact value))]
+          [(< (abs value) .01) (number->string (inexact value))]
+          [else (let ([rounded (/ (exact (round (* value 100))) 100)])
+                  (if (integer? rounded) (number->string rounded) (number->string (inexact rounded))))]))
+  (define (logarithmic? scale)
+    (and (scale-spec? scale) (eq? 'log (scale-spec-kind scale))))
+  (define (calendar? scale)
+    (and (scale-spec? scale) (eq? 'calendar (scale-spec-kind scale))))
+  (define (scale-text spec value fallback)
+    (cond [(ticks? spec) (tick-label spec value)]
+          [(and (scale-spec? spec) (scale-spec-format spec))
+           (let ([s ((scale-spec-format spec) value)])
+             (unless (text? s) (error 'chart "expected nonempty scale label"))
+             s)]
+          [(calendar? spec) (calendar-label value)]
+          [(and (scale-spec? spec) (eq? fallback tick-text)) (plain value)]
+          [else (fallback value)]))
+  (define (automatic-ticks spec lo hi)
+    (let ([count (scale-spec-intervals spec)])
+      (case (scale-spec-kind spec)
+        [(log) (log-ticks lo hi count)]
+        [(calendar) (calendar-ticks lo hi (scale-spec-unit spec) count)]
+        [else (linear-ticks lo hi count)])))
+  (define (axis-plan spec numbers baseline? fallback)
+    (define fixed (if (scale-spec? spec) (scale-spec-axis spec) spec))
+    (define (tick-values limits)
+      (let ([count (if (ticks? fixed) (ticks-intervals fixed) 4)])
+        (map (lambda (i) (at-fraction limits (/ i count))) (iota (+ count 1)))))
+    (cond
+      [(scale-spec? spec)
+       (let* ([log? (logarithmic? spec)] [calendar (calendar? spec)]
+              [seed (cond [baseline? 0] [(pair? numbers) (car numbers)] [log? 1] [else 0])]
+              [lo (if fixed (ticks-low fixed) (fold-left min seed numbers))]
+              [hi (if fixed (ticks-high fixed) (fold-left max seed numbers))])
+         (when (and log? (or baseline? (<= lo 0) (exists (lambda (v) (<= v 0)) numbers)))
+           (error 'log-scale "expected positive samples and bounds without a zero baseline"))
+         (when (and calendar
+                    (not (for-all (lambda (v)
+                                    (and (integer? v) (exact? v) (<= -62135596800 v 253402300799)))
+                                  numbers)))
+           (error 'calendar-scale "use whole UTC seconds in years 1 through 9999"))
+         (let* ([values (cond [(and fixed (not log?) (not calendar)) (tick-values (cons lo hi))]
+                             [(and fixed log?)
+                              (let ([n (ticks-intervals fixed)])
+                                (map (lambda (i)
+                                       (cond [(= i 0) lo] [(= i n) hi]
+                                             [else
+                                              (let* ([power (/ (* i (- (log hi) (log lo))) (* n (log 10)))]
+                                                     [integer (round power)])
+                                                (if (< (abs (- power integer)) 1e-12)
+                                                    (* lo (expt 10 (exact integer)))
+                                                    (exp (+ (log lo) (* power (log 10))))))]))
+                                     (iota (+ 1 n))))]
+                             [else (automatic-ticks spec lo hi)])]
+                [limits (if fixed (cons lo hi) (cons (car values) (car (last-pair values))))])
+           (cons limits
+             (if (and calendar fixed)
+                 (let ([inside (filter (lambda (x) (within? limits x)) values)])
+                   (if (null? inside) (list lo hi) inside))
+                 values))))]
+      [else (let ([limits (if (ticks? fixed) (cons (ticks-low fixed) (ticks-high fixed)) (fallback))])
+              (cons limits (tick-values limits)))]))
+  (define (projection spec limits)
+    (if (logarithmic? spec)
+        (let* ([base (log (car limits))] [span (- (log (cdr limits)) base)])
+          (unless (positive? span) (error 'log-scale "log domain is too narrow"))
+          (lambda (v) (/ (- (log v) base) span)))
+        (lambda (v) (position-in limits v))))
   (define (x-caption scale x)
-    (cond [(ticks? scale) (tick-label scale x)]
+    (cond [(or (scale-spec? scale) (ticks? scale)) (scale-text scale x tick-text)]
           [(clause? scale)
            (let* ([seconds (exact (round (* (abs x)
                             (case (clause-value scale) [(second) 1] [(minute) 60] [else 3600]))))]
@@ -913,9 +1057,8 @@
                (format "~2,'0d" (mod seconds 60))))]
           [else (tick-text x)]))
   ;; Pick four evenly spaced ticks from rounded multiples, reserving zero for bars.
-  (define (data-range explicit numbers zero?)
-    (cond [explicit (cons (ticks-low explicit) (ticks-high explicit))]
-          [(null? numbers) '(0 . 1)]
+  (define (data-range numbers zero?)
+    (cond [(null? numbers) '(0 . 1)]
           [else
            (let* ([seed (if zero? 0 (car numbers))]
                   [lo (fold-left min seed numbers)] [hi (fold-left max seed numbers)]
@@ -939,12 +1082,17 @@
   (define (distance2 x y a b) (+ (* (- x a) (- x a)) (* (- y b) (- y b))))
 
   (define-record-type scene
-    (fields opts layers style kind names paints visible groups stops xr yl yr horizontal?))
+    (fields opts layers style kind names paints visible groups stops xr yl yr horizontal? x-ticks left-ticks right-ticks))
   (define (prepare-scene parts)
     (define layers (filter layer-spec? parts))
-    (define opts (options-of 'chart
+    (define raw (options-of 'chart
       '(title chart-theme labels slice-colors orientation tooltip animate selection legend
-              left right x-axis zoom) (remp layer-spec? parts)))
+              left right x-axis zoom categories tick-style grid-lines tooltip-view)
+      (remp layer-spec? parts)))
+    (define opts
+      (let ([categories (setting raw 'categories #f)])
+        (when (and categories (assq 'labels raw)) (error 'chart "choose labels or category-scale"))
+        (if categories (cons* (cons 'labels (car categories)) (cons 'stride (cdr categories)) raw) raw)))
     (define (get k fallback) (setting opts k fallback))
     (define kind (if (null? layers) (error 'chart "expected at least one series")
                      (layer-spec-kind (car layers))))
@@ -979,27 +1127,39 @@
            layers (iota (length layers))))
     (define all (apply append groups))
     (define (on-side? side s) (eq? (layer-spec-side s) side))
-    (define (y-range side)
+    (define (y-plan side)
       (let* ([values (map data-y (filter (lambda (d) (on-side? side (observation-series d))) all))]
              [spec (car (get side '(#f . "")))]
              [bars? (exists (lambda (s) (and (on-side? side s) (eq? (layer-spec-kind s) 'bar))) layers)]
-             [range (data-range spec values (or bars? radial?))])
+             [plan (axis-plan spec values (or bars? radial?)
+                     (lambda () (data-range values (or bars? radial?))))]
+             [range (car plan)])
         (unless (and (or (not bars?) (within? range 0))
                      (or (not radial?) (zero? (car range)))
                      (for-all (lambda (v) (within? range v)) values))
           (error 'chart "axis excludes observations or baseline" side))
-        range))
-    (define xr
-      (let ([scale (get 'x-axis #f)])
-        (cond [(ticks? scale) (data-range scale '() #f)]
-              [(or categories (null? all)) (cons -.5 (- (max 1 n) .5))]
-              [else
-               (let* ([xs (map data-x all)] [lo (fold-left min (car xs) xs)]
-                      [hi (fold-left max (car xs) xs)]
-                      [gap (if (= hi lo) .5
-                               (if (exists (lambda (s) (eq? 'bar (layer-spec-kind s))) layers)
-                                   (/ (- hi lo) (max 2 (* 2 (- n 1)))) 0))])
-                 (cons (- lo gap) (+ hi gap)))])))
+        plan))
+    (define xp
+      (if (or categories horizontal? radial?)
+          (list (cons -.5 (- (max 1 n) .5)))
+          (let* ([xs (map data-x all)] [scale (get 'x-axis #f)]
+                 [bar? (exists (lambda (s) (eq? 'bar (layer-spec-kind s))) layers)]
+                 [plan (axis-plan scale xs #f
+                         (lambda ()
+                           (if (null? xs) '(0 . 1)
+                               (let ([lo (fold-left min (car xs) xs)] [hi (fold-left max (car xs) xs)])
+                                 (if (= lo hi) (cons (- (exact lo) 1/2) (+ (exact hi) 1/2))
+                                     (cons lo hi))))))])
+            ;; Pad automatic bar endpoints without moving the tick locations.
+            (if (and bar? (pair? xs) (not (ticks? scale))
+                     (not (and (scale-spec? scale) (scale-spec-axis scale)))
+                     (not (logarithmic? scale)))
+                (let* ([limits (car plan)] [gap (/ (- (cdr limits) (car limits)) (max 2 (* 2 (- n 1))))])
+                  (cons (cons (- (car limits) gap) (+ (cdr limits) gap)) (cdr plan)))
+                plan))))
+    (define xr (car xp))
+    (define lp (y-plan 'left))
+    (define rp (and (exists (lambda (s) (on-side? 'right s)) layers) (y-plan 'right)))
     (unless (different? names) (error 'chart "duplicate series or slice name" names))
     (unless (for-all (lambda (name) (member name names)) hidden)
       (error 'legend "unknown hidden series or slice" hidden))
@@ -1036,7 +1196,7 @@
       (list->vector
         (filter (lambda (d) (and (vector-ref visible (observation-group d))
                                  (within? xr (data-x d)))) all))
-      xr (y-range 'left) (y-range 'right) horizontal?))
+      xr (car lp) (and rp (car rp)) horizontal? (cdr xp) (cdr lp) (and rp (cdr rp))))
   (define (label-for sc d)
     (let ([opts (scene-opts sc)])
       (cond [(setting opts 'labels #f) => (lambda (v) (vector-ref v (observation-index d)))]
@@ -1046,8 +1206,7 @@
   (define (value-for sc d)
     (let* ([axis (setting (scene-opts sc) (layer-spec-side (observation-series d)) '(#f . ""))]
            [suffix (cdr axis)])
-      (string-append (if (car axis) (tick-label (car axis) (data-y d))
-                         (formatted (scene-style sc) (data-y d)))
+      (string-append (scale-text (car axis) (data-y d) (lambda (v) (formatted (scene-style sc) v)))
         (if (string=? suffix "") "" (string-append " " suffix))
         (if (eq? (layer-spec-kind (observation-series d)) 'bubble)
             (string-append " × " (tick-text (caddr (observation-point d)))) ""))))
@@ -1078,7 +1237,7 @@
         (if (vector-ref (scene-visible sc) i) 1 0)))
   (define (with-fades sc el)
     (let* ([mode (setting (scene-opts sc) 'animate 'tween)]
-           [curve (if (eq? mode 'spring) (motion/spring 3 .85) flow)]
+           [curve (cond [(motion/curve? mode) mode] [(eq? mode 'spring) (motion/spring 3 .85)] [else flow])]
            [visible (scene-visible sc)])
       (let loop ([i 0] [el el])
         (if (or (eq? mode 'none) (= i (min (vector-length visible) (vector-length channels)))) el
@@ -1087,6 +1246,65 @@
 
   ;; Hit testing and paint visit the very same animated marks. The extra
   ;; arguments describe a circle, a rectangle, or an annular sector.
+  (define (series-style s key fallback) (setting (layer-spec-options s) key fallback))
+  (define (series-fill s across?)
+    (let ([pair (series-style s 'gradient #f)])
+      (and pair (canvas/linear-gradient (if across? 'horizontal 'vertical) (car pair) (cdr pair)))))
+  (define (symbol-at shape x y r paint)
+    (case shape
+      [(square) (tile (- x r) (- y r) (* 2 r) (* 2 r) 1 paint)]
+      [(diamond) (canvas/fill-path (list (list x (- y r)) (list (+ x r) y)
+                                         (list x (+ y r)) (list (- x r) y)) paint)]
+      [(triangle) (canvas/fill-path (list (list x (- y r)) (list (+ x r) (+ y r))
+                                          (list (- x r) (+ y r))) paint)]
+      [(none) (void)]
+      [else (dot x y r paint)]))
+  ;; Continue dash phase across corners and interpolation samples. Segment
+  ;; lengths are in local view units, independent of pixel density.
+  (define (stroke-series s points paint width closed?)
+    (let* ([style (series-style s 'line-style #f)]
+           [width (if style (car style) width)] [dash (and style (cadr style))])
+      (cond
+        [(or (null? points) (null? (cdr points))) (void)]
+        [(not dash) (if closed? (canvas/stroke-path points width paint 'round 'round #t)
+                         (path points width paint))]
+        [else
+         (let ([gap (caddr style)])
+           (let loop ([xs (if closed? (append points (list (car points))) points)]
+                      [on? #t] [remaining dash])
+             (unless (null? (cdr xs))
+               (let* ([a (car xs)] [b (cadr xs)] [dx (- (car b) (car a))] [dy (- (cadr b) (cadr a))]
+                      [len (sqrt (+ (* dx dx) (* dy dy)))])
+                 (let split ([pos 0] [on? on?] [remaining remaining])
+                   (if (< (- len pos) 1e-6) (loop (cdr xs) on? remaining)
+                       (let* ([step (min remaining (- len pos))] [next (+ pos step)])
+                         (when (and on? (> step 1e-6))
+                           (canvas/line (+ (car a) (* dx (/ pos len))) (+ (cadr a) (* dy (/ pos len)))
+                                        (+ (car a) (* dx (/ next len))) (+ (cadr a) (* dy (/ next len)))
+                                        width paint))
+                         (if (>= step remaining)
+                             (split next (not on?) (if on? gap dash))
+                             (loop (cdr xs) on? (- remaining step))))))))))])))
+  (define (under-line points bottom fill)
+    ;; Limit each polygon to the canvas path budget, sharing the edge.
+    (define (chunk reverse-points)
+      (let ([start (car (last-pair reverse-points))] [end (car reverse-points)])
+        (when (< (car start) (car end))
+          (canvas/fill-path
+            (cons (list (car start) bottom)
+                  (reverse (cons (list (car end) bottom) reverse-points))) fill))))
+    (let loop ([ps points] [count 0] [acc '()])
+      (cond [(null? ps) (when (> count 1) (chunk acc))]
+            [(= count 510) (chunk acc) (loop ps 1 (list (car acc)))]
+            [else (loop (cdr ps) (+ count 1) (cons (car ps) acc))])))
+  (define (grid-mode opts) (car (setting opts 'grid-lines '(y . #f))))
+  (define (grid-color opts style alpha)
+    (or (cdr (setting opts 'grid-lines '(y . #f)))
+        (mix (colors-surface style) (colors-muted style) alpha)))
+  (define (label-size opts node)
+    (car (setting opts 'tick-style (cons (min 48 (max 12 (- (caption-size node) 2))) #f))))
+  (define (label-color opts style)
+    (or (cdr (setting opts 'tick-style '(12 . #f))) (colors-muted style)))
   (define (radial-marks sc node w h draw? visit)
     (define kind (scene-kind sc))
     (define style (scene-style sc))
@@ -1104,7 +1322,10 @@
     (define (xy i r)
       (let ([a (angle i)]) (list (+ cx (* r (cos a))) (+ cy (* r (sin a))))))
     (define high (cdr (scene-yl sc)))
-    (define grid (mix (colors-surface style) (colors-muted style) .24))
+    (define opts (scene-opts sc))
+    (define grid (grid-color opts style .24))
+    (define size (label-size opts node))
+    (define (levels) (map (lambda (v) (/ v high)) (filter positive? (scene-left-ticks sc))))
     (define (level d) (series-opacity sc node (observation-group d)))
     (define (weight d) (* (level d) (if (eq? kind 'polar) 1 (data-y d))))
     (define (spokes)
@@ -1112,38 +1333,42 @@
         (lambda (f)
           (canvas/stroke-path (map (lambda (d) (xy (observation-index d) (* f radius))) row)
                               1 grid 'round 'round #t))
-        '(.25 .5 .75 1))
+        (if (memq (grid-mode opts) '(y both)) (levels) '()))
       (for-each
         (lambda (d)
           (let* ([i (observation-index d)] [a (angle i)] [p (xy i radius)]
                  [x (+ (car p) (* 25 (cos a)))] [y (+ (cadr p) (* 12 (sin a)))])
-            (canvas/line cx cy (car p) (cadr p) 1 grid)
-            (when (<= n 10)
-              (center style (label-for sc d) x y 12 (colors-muted style) 'medium 56))))
+            (when (or (not (assq 'grid-lines opts)) (memq (grid-mode opts) '(x both)))
+              (canvas/line cx cy (car p) (cadr p) 1 grid))
+            (when (and (<= n 10) (zero? (mod i (setting opts 'stride 1)))
+                       (<= size 22) (>= (* turn radius) (* n size 3.2)))
+              (center style (label-for sc d) x y size (label-color opts style) 'medium
+                      (min 56 (- (* 2 (min x (- w x))) 2))))))
         row))
     (cond
       [radar?
        (when draw? (spokes))
        (for-each
          (lambda (group)
-           (let* ([alpha (level (car group))]
+           (let* ([s (observation-series (car group))]
+                  [alpha (level (car group))]
                   [paint (vector-ref (scene-paints sc) (observation-group (car group)))]
                   [points (map (lambda (d) (xy (observation-index d) (* radius (/ (data-y d) high)))) group)])
              (when (and draw? (> alpha 0))
                (canvas/with ([opacity alpha])
                  ;; A zero spoke can fold the contour onto its center.
                  (when (for-all (lambda (d) (> (data-y d) 0)) group)
-                   (canvas/with ([opacity .17]) (canvas/fill-path points paint)))
+                   (canvas/with ([opacity .17]) (canvas/fill-path points (or (series-fill s #f) paint))))
                  (unless (for-all (lambda (d) (zero? (data-y d))) group)
-                   (canvas/stroke-path points 2.4 paint 'round 'round #t))))
-             (for-each (lambda (d p) (visit d 'dot (car p) (cadr p) 4 0 0 0)) group points)))
+                   (stroke-series s points paint 2.4 #t))))
+             (for-each (lambda (d p) (visit d 'dot (car p) (cadr p) (cdr (series-style s 'point-shape '(circle . 4))) 0 0 0)) group points)))
          (scene-groups sc))]
       [else
        (let* ([hole (if (eq? kind 'doughnut) (* .66 radius) 0)]
               [total (fold-left (lambda (a d) (+ a (weight d))) 0 row)]
               [amount (fold-left (lambda (a d) (+ a (* (level d) (data-y d)))) 0 row)])
-         (when (and draw? (eq? kind 'polar))
-           (for-each (lambda (f) (canvas/arc cx cy (* f radius) 0 turn 1 grid)) '(.25 .5 .75 1)))
+         (when (and draw? (eq? kind 'polar) (memq (grid-mode opts) '(both y)))
+           (for-each (lambda (f) (canvas/arc cx cy (* f radius) 0 turn 1 grid)) (levels)))
          (when (and draw? (or (zero? amount) (> hole 0)))
            (center style (formatted style amount) cx (- cy 7) 23 (colors-ink style) 'bold (* radius 1.14))
            (center style "Total" cx (+ cy 14) 13 (colors-muted style) 'medium radius))
@@ -1174,75 +1399,137 @@
                      (if (and (pair? row) (eq? 'bubble (layer-spec-kind (observation-series (car row)))))
                          (fold-left (lambda (n d) (max n (min 32 (caddr (observation-point d))))) p row)
                          p)) 0 rows)))
-    (define left (+ pad (if across? (min 82 (* w .27)) (min 48 (* w .18)))))
-    (define right (- w (if right? left (+ 19 pad))))
+    (define size (label-size opts node))
+    (define margin (min (if across? (* 7 size) (* 4 size)) (* w (if across? .27 .2))))
+    (define footer (max 26 (+ 5 (* 1.75 size))))
+    (define left? (exists (lambda (s) (eq? (layer-spec-side s) 'left)) layers))
+    (define left (+ pad (if left? margin 19)))
+    (define right (- w pad (if right? margin 19)))
     (define width (- right left))
-    (define top (+ 65 pad))
-    (define bottom (- h 30 pad))
+    (define top (+ (max 65 (+ 53 (* size .85))) pad))
+    (define bottom (- h footer 4 pad))
     (define height (- bottom top))
     (define xr (scene-xr sc))
     (define labels (setting opts 'labels #f))
-    (define muted (colors-muted style))
-    (define grid (mix (colors-surface style) muted .18))
+    (define muted (label-color opts style))
+    (define grid (grid-color opts style .18))
+    (define x-spec (setting opts 'x-axis #f))
+    (define (spec side) (car (setting opts side '(#f . ""))))
+    (define project-x (projection x-spec xr))
+    (define project-left (projection (spec 'left) (scene-yl sc)))
+    (define project-right (and right? (projection (spec 'right) (scene-yr sc))))
+    (define (projection-y s) (if (eq? (layer-spec-side s) 'right) project-right project-left))
     (define (fx t) (+ left (* width (if rtl? (- 1 t) t))))
-    (define (px x) (fx (position-in xr x)))
+    (define (px x) (fx (project-x x)))
     (define (fy t) (- bottom (* height t)))
     (define (yr s) (if (eq? (layer-spec-side s) 'right) (scene-yr sc) (scene-yl sc)))
-    (define (py s y) (fy (position-in (yr s) y)))
-    (define (cy x) (+ top (* height (position-in xr x))))
+    (define (py s y) (fy ((projection-y s) y)))
+    (define (cy x) (+ top (* height (project-x x))))
     (define (x-label x)
-      (if labels (vector-ref labels (exact x)) (x-caption (setting opts 'x-axis #f) x)))
-    (define (scale-label side range f)
-      (let ([axis (car (setting opts side '(#f . "")))] [v (at-fraction range f)])
-        (if axis (tick-label axis v) (tick-text v))))
+      (if labels (vector-ref labels (exact x)) (x-caption x-spec x)))
+    ;; Labels are measured in the same font and weight used for painting.
+    ;; Keep a physical exclusion interval, including after RTL reversal
+    ;; and clamping edge labels back inside the chart.
+    (define (draw-labels values position format horizontal? side)
+      (define font (colors-font style))
+      (define limit (if horizontal? (min (- w 8) (* 10 size)) (max 1 (- margin 6))))
+      (define (measure value)
+        (let* ([text (canvas/fit-text (format value) size font limit 'medium)]
+               [b (canvas/measure-text size text font 'medium)]
+               [half (* .5 (if horizontal? (layout/width b) (layout/height b)))]
+               [pos (position value)]
+               [at (if horizontal? (clamp pos (+ half 4) (- w half 4)) pos)])
+          (vector at half b text)))
+      (define (clear? a b)
+        (or (not a) (>= (abs (- (vector-ref a 0) (vector-ref b 0)))
+                        (+ (vector-ref a 1) (vector-ref b 1) 6))))
+      (define (draw label)
+        (let ([at (vector-ref label 0)] [b (vector-ref label 2)] [text (vector-ref label 3)])
+          (unless (string=? text "")
+            (canvas/label
+              (- (if horizontal? at (if (eq? side 'right) (- w (* .5 margin)) (* .5 margin)))
+                 (* .5 (layout/width b)))
+              (- (if horizontal? (- h (* .5 footer)) at) (* .5 (layout/height b)))
+              size muted text font 'medium))))
+      ;; Reserve the final endpoint first, so a long penultimate label
+      ;; cannot hide the axis maximum. Mirroring leaves distances unchanged.
+      (when (pair? values)
+        (let ([last (measure (car (last-pair values)))])
+          (let loop ([xs values] [previous #f])
+            (if (null? (cdr xs))
+                (when (clear? previous last) (draw last))
+                (let ([p (measure (car xs))])
+                  (if (and (clear? previous p) (or (not previous) (clear? p last)))
+                      (begin (draw p) (loop (cdr xs) p))
+                      (loop (cdr xs) previous))))))))
+    (define (value-axis side ticks project)
+      (define (format v) (scale-text (spec side) v tick-text))
+      (define (position v) ((if across? fx fy) (project v)))
+      (when (and (memq (grid-mode opts) '(both y))
+                 (or (eq? side 'left) (not left?)))
+        (for-each
+          (lambda (v)
+            (let ([pos (position v)])
+              (if across? (canvas/line pos top pos bottom 1 grid)
+                  (canvas/line left pos right pos 1 grid))))
+          ticks))
+      (draw-labels ticks position format across? side))
     (define (ticks)
-      (let* ([yaxis (car (setting opts 'left '(#f . "")))]
-             [steps (let ([count (if yaxis (ticks-intervals yaxis) 4)]
-                           [room (max 1 (exact (floor (/ (if across? width height) (if across? 46 29)))))])
-                       (if (<= count room) count (if (and (even? count) (>= room 2)) 2 1)))])
-        (do ([i 0 (+ i 1)]) ((> i steps))
-          (let ([f (/ i steps)])
-            (if across?
-                (begin
-                  (canvas/line (fx f) top (fx f) bottom 1 grid)
-                  (center style (scale-label 'left (scene-yl sc) f) (fx f) (- h 13) 12 muted 'medium 38))
-                (begin
-                  (canvas/line left (fy f) right (fy f) 1 grid)
-                  (center style (scale-label 'left (scene-yl sc) f) (* .47 (- left pad)) (fy f)
-                          12 muted 'medium (- left pad 4))
-                  (when right?
-                    (center style (scale-label 'right (scene-yr sc) f) (+ right pad (* .53 (- left pad))) (fy f)
-                            12 muted 'medium (- left pad 4))))))))
-      (cond
-        [(or labels across?)
-         (let* ([n (length (car rows))]
-                [spacing (/ (if across? height width) (max 1 n))]
-                [skip (max 1 (exact (ceiling (/ (if across? 19 34) spacing))))])
-           (do ([i 0 (+ i skip)]) ((>= i n))
-             (if across?
-                 (center style (x-label i) (* .47 left) (cy i) 13 muted 'medium (- left 7))
-                 (center style (x-label i) (px i) (- h 13) 12 muted 'medium (- (* spacing skip) 3)))))]
-        [else
-         (let* ([scale (setting opts 'x-axis #f)]
-                [steps (min (if (ticks? scale) (ticks-intervals scale) 4)
-                            (max 1 (exact (floor (/ width 76)))))])
-           (do ([i 0 (+ i 1)]) ((> i steps))
-             (let ([f (/ i steps)])
-               (center style (x-label (at-fraction xr f)) (clamp (fx f) 33 (- w 33))
-                       (- h 13) 12 muted 'medium 65))))])
+      (define (position x) (if across? (cy x) (px x)))
+      (define xs
+        (if (or labels across?)
+            (let* ([n (length (car rows))] [requested (setting opts 'stride 1)]
+                   [space (if across? height width)]
+                   [budget (max 1 (floor (/ space (* size (if across? 1.6 2.8)))))]
+                   [step (* requested (max 1 (exact (ceiling (/ n budget requested)))))])
+              (map (lambda (i) (* step i)) (iota (ceiling (/ n step)))))
+            (scene-x-ticks sc)))
+      (when left? (value-axis 'left (scene-left-ticks sc) project-left))
+      (when right? (value-axis 'right (scene-right-ticks sc) project-right))
+      (when (memq (grid-mode opts) '(x both))
+        (for-each
+          (lambda (x)
+            (let ([pos (position x)])
+              (if across? (canvas/line left pos right pos 1 grid)
+                  (canvas/line pos top pos bottom 1 grid))))
+          xs))
+      (draw-labels xs position x-label (not across?) 'left)
       (when (and (pair? bars) (within? (yr (car bars)) 0))
         (let ([base (position-in (yr (car bars)) 0)])
           (if across? (canvas/line (fx base) top (fx base) bottom 1.35 muted)
               (canvas/line left (fy base) right (fy base) 1.35 muted)))))
+    (define (line-points s run)
+      (let ([visible (if (and (pair? run) (or (< (caar run) (car xr))
+                                             (> (caar (last-pair run)) (cdr xr))))
+                         (trim-run run (car xr) (cdr xr)) run)])
+        (map (lambda (p) (list (px (car p)) (py s (cadr p)))) visible)))
+    ;; Blend against the known chart surface before tessellation. A translucent
+    ;; triangle mesh can double-blend shared edges on software renderers.
+    ;; Keep these backgrounds underneath guides, bars and strokes.
+    (define (backgrounds)
+      (let loop ([xs layers] [j 0])
+        (unless (null? xs)
+          (let* ([s (car xs)] [pair (and (eq? (layer-spec-kind s) 'line)
+                                         (series-style s 'gradient #f))]
+                 [alpha (and pair (* .32 (series-opacity sc node j)))])
+            (when (and alpha (> alpha 0))
+              (let* ([surface (colors-surface style)]
+                     [fill (canvas/linear-gradient 'vertical
+                             (mix surface (car pair) alpha) (mix surface (cdr pair) alpha))])
+                (for-each (lambda (run)
+                            (let ([ps (line-points s run)])
+                              (under-line (if rtl? (reverse ps) ps) (+ bottom 1) fill)))
+                          (layer-spec-segments s)))))
+          (loop (cdr xs) (+ 1 j)))))
     (define (draw-row s group j)
       (define kind (layer-spec-kind s))
       (define paint (vector-ref (scene-paints sc) j))
       (define opacity (series-opacity sc node j))
       (define (bar d)
         (let* ([v (layer-spec-data s)] [i (observation-index d)] [x (data-x d)]
-               [gap (min (if (zero? i) +inf.0 (- x (car (vector-ref v (- i 1)))))
-                         (if (= (+ i 1) (vector-length v)) +inf.0 (- (car (vector-ref v (+ i 1))) x)))]
-               [space (* (if across? height width) (min .8 (/ gap (- (cdr xr) (car xr)))))]
+               [gap (min (if (zero? i) +inf.0 (- (project-x x) (project-x (car (vector-ref v (- i 1))))))
+                         (if (= (+ i 1) (vector-length v)) +inf.0 (- (project-x (car (vector-ref v (+ i 1)))) (project-x x))))]
+               [space (* (if across? height width) (min .8 gap))]
                [count (length bars)] [slot (min 42 (/ (* .76 space) count))]
                [offset (* slot (- (- count (length (memq s bars))) (* .5 count)))] [size (* .89 slot)]
                [zero (position-in (yr s) 0)] [value (position-in (yr s) (data-y d))])
@@ -1254,8 +1541,7 @@
       (when (positive? opacity)
         (when (and draw? (eq? kind 'line))
           (canvas/with ([opacity opacity])
-            (for-each (lambda (run)
-                        (path (map (lambda (p) (list (px (car p)) (py s (cadr p)))) run) 2.6 paint))
+            (for-each (lambda (run) (stroke-series s (line-points s run) paint 2.6 #f))
                       (layer-spec-segments s))))
         (for-each
           (lambda (d)
@@ -1263,20 +1549,23 @@
               (if (bar? s) (bar d)
                   (visit d 'dot (px (data-x d)) (py s (data-y d))
                          (case kind [(bubble) (min pad (caddr (observation-point d)))]
-                           [(scatter) 5] [else 3.5]) 0 0 0))))
+                           [else (cdr (series-style s 'point-shape
+                                         (if (eq? kind 'scatter) '(circle . 5) '(circle . 3.5))))]) 0 0 0))))
           group)))
     (define (marks)
       (for-each (lambda (is-bar?)
                   (for-each (lambda (s row i) (when (eq? is-bar? (bar? s)) (draw-row s row i)))
                             layers rows (iota (length rows))))
                 '(#t #f)))
-    (if draw?
-        (let ([box (view/node-bounds node)])
-          (ticks)
-          (canvas/with ([clip (bounds (+ (layout/x box) left (- pad) -10) (+ (layout/y box) top (- pad) -10)
-                                      (+ width 20 pad pad) (+ height 20 pad pad))])
-            (marks)))
-        (marks)))
+    (when (and (> width 2) (> height 2))
+      (if draw?
+          (let ([box (view/node-bounds node)])
+            (backgrounds)
+            (ticks)
+            (canvas/with ([clip (bounds (+ (layout/x box) left (- pad) -10) (+ (layout/y box) top (- pad) -10)
+                                        (+ width 20 pad pad) (+ height 20 pad pad))])
+              (marks)))
+          (marks))))
 
   (define (each-mark sc node w h draw? visit)
     (when (and (>= w 138) (>= h 135))
@@ -1349,7 +1638,8 @@
                (when current? (canvas/arc x y (+ edge 3) start end 1.5 ink 'butt)))]
             [(rect)
              (tile x y (max .8 r) (max .8 size) 5
-                   (if current? paint (mix surface paint .72)))
+                   (or (series-fill (observation-series d) (scene-horizontal? sc))
+                       (if current? paint (mix surface paint .72))))
              (when (and current? (> (min r size) 6))
                (if (scene-horizontal? sc)
                    (tile (+ x 3) (+ y 3) (- r 6) 2 1 (mix ink paint .5))
@@ -1359,7 +1649,8 @@
              (if (eq? 'bubble (layer-spec-kind (observation-series d)))
                  (begin (dot x y r paint)
                         (when (> r 2) (dot x y (- r 1.6) (mix surface paint .45))))
-                 (dot x y r paint))]))))
+                 (let ([shape (car (series-style (observation-series d) 'point-shape '(circle)))])
+                   (symbol-at (if (and current? (eq? shape 'none)) 'circle shape) x y r paint)))]))))
     (when (and (> w 0) (> h 0))
       (canvas/with ([clip (view/node-bounds node)])
         (tile 0 0 w h 17 surface)
@@ -1436,10 +1727,19 @@
           (let ([target (view/on-point tap (view/track-pointer control))])
             (if zoom (view/on-pinch pinch target) target)))
         (draw-scene sc tree node w h current)))
+    ;; The optional view follows the committed model selection. Hover
+    ;; previews stay local to the painter and cannot rebuild a view on paint.
+    (define custom (setting opts 'tooltip-view #f))
+    (define tip
+      (and custom
+           (view/size #f 40
+             (if current (custom (data-name current) (observation-index current) description)
+                 (view/label 'empty-tooltip description)))))
     (define rows (if (eq? 'none (car legend)) '() (legend-rows sc key (caddr legend))))
     (define body (view/size #f (layout/flex 1) plot))
-    (if (null? rows) (view/size #f 264 plot)
-        (view/size #f (+ 264 (* 48 (length rows)))
+    (define content (if tip (list body tip) (list body)))
+    (if (and (null? rows) (not tip)) (view/size #f 264 plot)
+        (view/size #f (+ 264 (* 48 (length rows)) (if tip 44 0))
           (apply view/column (format "chart:~s" key) 4 'center
-            (if (eq? (car legend) 'top) (append rows (list body)) (cons body rows))))))
+            (if (eq? (car legend) 'top) (append rows content) (append content rows))))))
 )

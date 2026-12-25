@@ -7,7 +7,8 @@
   (scale:append-sample ring i (exact (round (+ 120 (* 30 (sin (* .04 i))))))))
 (define initial (fold-left append-tick (scale:stream 256) (iota 256)))
 ;; Opt into the composition workload without changing the historical stream.
-(define mixed? (equal? (getenv "MOI_CHART_CASE") "mixed"))
+(define styled? (equal? (getenv "MOI_CHART_CASE") "styled"))
+(define mixed? (or styled? (equal? (getenv "MOI_CHART_CASE") "mixed")))
 (define previous #f)
 (define previous-x #f)
 (define intervals '())
@@ -35,8 +36,8 @@
       (length (filter (lambda (ns) (> ns 25000000)) ordered))
       (div bytes n)))
     (when mixed?
-      (m:log-line (format "MIXED ~a preparations, mean ~a us/build"
-                          builds (div construction (* 1000 builds)))))
+      (m:log-line (format "~a ~a preparations, mean ~a us/build"
+                          (if styled? "STYLED" "MIXED") builds (div construction (* 1000 builds)))))
     (m:request-quit!)))
 (define (update state event)
   (case (car event)
@@ -52,14 +53,20 @@
   (define (change i) (- (mod (+ i x) 19) 8))
   (define start (now))
   (define result
-    (charts:chart 'mixed
+    (apply charts:chart 'mixed
       (charts:title "Signed bars and line")
-      (charts:bar-series "Delta" (map change (iota 32)))
-      (charts:line-series "Level" (map wave (iota 32)) (charts:axis-side 'right)
-        (charts:curve 'monotone))
+      (if styled?
+          (charts:bar-series "Delta" (map change (iota 32)) (charts:gradient #x75eddf #x3978ab))
+          (charts:bar-series "Delta" (map change (iota 32))))
+      (if styled?
+          (charts:line-series "Level" (map wave (iota 32)) (charts:axis-side 'right)
+            (charts:curve 'monotone) (charts:point-shape 'diamond 3) (charts:line-style 2 7 4))
+          (charts:line-series "Level" (map wave (iota 32)) (charts:axis-side 'right)
+            (charts:curve 'monotone)))
       (charts:tooltip 'shared)
       (charts:selection "Level" (mod x 32) (lambda (name i) #f))
-      (charts:legend 'bottom)))
+      (charts:legend 'bottom)
+      (if styled? (list (charts:y-axis 'right (charts:log-scale))) '())))
   (when (>= x 280)
     (set! construction (+ construction (- (now) start)))
     (set! builds (+ 1 builds)))

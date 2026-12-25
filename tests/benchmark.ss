@@ -64,3 +64,9 @@
       (set! x (+ 1 x))
       (set! history (append-sample history x i))))
   (unless (= (length (stream-samples history)) 256) (error 'stream "capacity")))
+
+(benchmark "linear bounds and ticks" 20000 (lambda (i) (linear-ticks (- i 14) (+ i 670) 6)))
+(benchmark "logarithmic ticks" 20000 (lambda (i) (log-ticks 1 (+ i 5) 6)))
+(benchmark "UTC months including leap day" 20000
+  (lambda (i) (calendar-ticks 1704067200 (+ 1714521600 i) 'month 6)))
+(benchmark "UTC labels" 20000 (lambda (i) (calendar-label (+ 1704067200 i))))

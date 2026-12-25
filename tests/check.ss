@@ -111,3 +111,45 @@
   (expect (trace-window scan 11 19 1) => '((10 9) (20 3)))
   (expect (trace-window scan 20 21 1) => '((20 3)))
   (expect-raises error? (trace-window scan 2 2 1)))
+
+(test "Nice steps cover signed ranges, singletons, decimal fractions and huge offsets"
+  (expect (linear-ticks -3 17 4) => '(-5 0 5 10 15 20))
+  (expect (linear-ticks 0 1 4) => '(0 1/4 1/2 3/4 1))
+  (expect (linear-ticks 9/10 11/10 2) => '(9/10 1 11/10))
+  (define n (expt 10 32))
+  (expect (linear-ticks n (+ n 2) 2) => (list n (+ n 1) (+ n 2)))
+  (expect (apply < (linear-ticks 0 0 4)))
+  (expect-raises error? (linear-ticks +inf.0 +inf.0 4))
+  (expect-raises error? (linear-ticks 1 0 3))
+  (expect-raises error? (linear-ticks 1 3 65)))
+
+(test "Decade anchors are positive and sparse across a wide dynamic range"
+  (expect (log-ticks 1 10 4) => '(1 2 5 10))
+  (expect (log-ticks 1/80 70 4) => '(1/100 1/10 1 10 100))
+  (expect (log-ticks 1 10000000 3) => '(1 1000 1000000 10000000))
+  (expect (<= (length (log-ticks 1e-300 1e300 5)) 6))
+  (expect-raises error? (log-ticks 0 100 4))
+  (expect-raises error? (log-ticks -10 -1 4)))
+
+(test "UTC dates are portable before 1970, across leap days and at second boundaries"
+  (expect (calendar-label -1) => "1969-12-31 23:59:59")
+  (expect (calendar-label -2203891200) => "1900-03-01")
+  (expect (calendar-label 951782400) => "2000-02-29")
+  (expect (calendar-label 1709164800) => "2024-02-29")
+  (expect (calendar-label 253402300799) => "9999-12-31 23:59:59")
+  (expect-raises error? (calendar-label 1.5))
+  (expect-raises error? (calendar-ticks 0 1 'invalid 3)))
+
+(test "UTC ticks use real months and Monday weeks, with bounded output"
+  (expect (calendar-ticks 1706745600 1711929600 'month 4)
+    => '(1706745600 1709251200 1711929600))
+  (expect (calendar-ticks 0 1 'week 5) => '(-259200 345600))
+  (expect (calendar-ticks 0 13 'auto 4) => '(0 5 10 15))
+  (for-each
+    (lambda (unit)
+      (let ([xs (calendar-ticks -62135596800 253402300799 unit 6)])
+        (expect (<= (length xs) 8))
+        (expect (apply < xs))
+        (expect (car xs) => -62135596800)
+        (expect (car (last-pair xs)) => 253402300799)))
+    '(auto year month week day hour minute second)))

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Choose rounded linear, logarithmic, categorical and UTC calendar scales. Set explicit boundaries and formatters. Read independent value axes and measure localized labels in both directions.
+- Style gridlines, ticks, markers, dashed lines and gradient fills. Use custom selection views and control tween duration and easing.
+- Try **Insights → Volume** in Motion to compare monthly distance and power across effort durations. Existing 0.6.0 chart declarations still work.
+- Exercise tick generation, hit testing, interrupted animation, reduced motion and screenshot regressions. Use the styled release workload to measure frame intervals and allocation.
+
 ## 0.6.0
 
 - Compose series, axes, headings and interactions with `chart`. Keep using the existing timelines, gauges, trends and painters.

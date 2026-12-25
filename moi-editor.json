@@ -217,6 +217,82 @@
           }
         },
         "since": "0.5.0"
+      },
+      "linear-ticks": {
+        "summary": "Round a numeric extent outward using decimal steps. Flat inputs get a nonzero span.",
+        "returns": "Increasing list of exact ticks covering the input range.",
+        "example": "(@ -3 17 4)",
+        "parameters": {
+          "low": {
+            "type": "number",
+            "description": "Inclusive minimum observation."
+          },
+          "high": {
+            "type": "number",
+            "description": "Inclusive maximum observation."
+          },
+          "intervals": {
+            "type": "integer",
+            "description": "Target number of intervals, from 1 to 64. Aligned endpoints may add an interval."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "log-ticks": {
+        "summary": "Choose positive base-ten ticks. A single decade can include the 2 and 5 subdivisions.",
+        "returns": "An increasing list of positive tick values in data units.",
+        "example": "(@ 1 1000 3)",
+        "parameters": {
+          "low": {
+            "type": "number",
+            "description": "Positive minimum observation."
+          },
+          "high": {
+            "type": "number",
+            "description": "Inclusive maximum observation."
+          },
+          "intervals": {
+            "type": "integer",
+            "description": "Target number of intervals, from 1 to 64. Aligned endpoints may add an interval."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "calendar-ticks": {
+        "summary": "Align Unix seconds to UTC calendar boundaries, including leap days and unequal months. Supports years 1 through 9999.",
+        "returns": "Increasing whole Unix seconds spanning both input dates.",
+        "example": "(@ 1706745600 1711929600 :month 4)",
+        "parameters": {
+          "low": {
+            "type": "integer",
+            "description": "First UTC second."
+          },
+          "high": {
+            "type": "integer",
+            "description": "Last UTC second."
+          },
+          "unit": {
+            "type": "symbol",
+            "description": ":auto, :second, :minute, :hour, :day, :week, :month or :year. Weeks begin Monday."
+          },
+          "intervals": {
+            "type": "integer",
+            "description": "Target number of intervals, from 1 to 64. Aligned endpoints may add an interval."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "calendar-label": {
+        "summary": "Format a Gregorian date in UTC. Include hours, minutes and seconds away from midnight.",
+        "returns": "A date or date and time string using ISO calendar fields.",
+        "example": "(@ 1709164800)",
+        "parameters": {
+          "seconds": {
+            "type": "integer",
+            "description": "Whole Unix seconds in years 1 through 9999."
+          }
+        },
+        "since": "0.7.0"
       }
     },
     "moi-charts": {
@@ -1089,22 +1165,35 @@
       "animate": {
         "summary": "Animate legend visibility using a spring or tween. Up to 64 tracks support interrupted transitions and respect reduced motion.",
         "returns": "A chart option.",
-        "example": "(@ :spring)",
+        "example": "(@ :tween 0.22 :ease-out)",
         "signatures": [
           [
             "mode"
+          ],
+          [
+            "mode",
+            "seconds",
+            "easing"
           ]
         ],
         "parameters": {
           "mode": {
             "type": "symbol",
             "description": ":spring, :tween or :none."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Nonnegative duration for :tween."
+          },
+          "easing": {
+            "type": "symbol",
+            "description": ":linear, :ease-in, :ease-out or :ease-in-out."
           }
         },
         "since": "0.6.0"
       },
       "x-axis": {
-        "summary": "Set an explicit numeric X window or format elapsed time. Values outside an explicit window cannot be selected. Use labels for categories.",
+        "summary": "Choose the horizontal scale or category ordering. A fixed window excludes offscreen marks from selection. Use either categories or labels.",
         "returns": "A Cartesian chart option.",
         "example": "(@ (%time-scale :minute))",
         "signatures": [
@@ -1115,7 +1204,7 @@
         "parameters": {
           "scale": {
             "type": "scale",
-            "description": "A numeric axis or elapsed time scale."
+            "description": "An axis, linear-scale, log-scale, calendar-scale, category-scale or elapsed time-scale."
           }
         },
         "since": "0.6.0"
@@ -1137,7 +1226,7 @@
           },
           "options": {
             "type": "series options",
-            "description": "An optional numeric axis and unit."
+            "description": "Optional axis, linear-scale or log-scale and unit. Left and right ticks are independent."
           }
         },
         "since": "0.6.0"
@@ -1308,7 +1397,7 @@
           },
           "options": {
             "type": "series options",
-            "description": "Optional color, curve and axis-side."
+            "description": "Optional color, curve, axis-side, line-style, point-shape and gradient."
           }
         },
         "since": "0.6.0"
@@ -1335,7 +1424,7 @@
           },
           "options": {
             "type": "series options",
-            "description": "Optional color and axis-side settings."
+            "description": "Optional color, axis-side and gradient."
           }
         },
         "since": "0.6.0"
@@ -1362,7 +1451,7 @@
           },
           "options": {
             "type": "series options",
-            "description": "Optional color and axis-side settings."
+            "description": "Optional color, axis-side and point-shape."
           }
         },
         "since": "0.6.0"
@@ -1416,7 +1505,7 @@
           },
           "options": {
             "type": "series options",
-            "description": "Optional color."
+            "description": "Optional color, point-shape, line-style and gradient."
           }
         },
         "since": "0.6.0"
@@ -1486,6 +1575,220 @@
           }
         },
         "since": "0.6.0"
+      },
+      "linear-scale": {
+        "summary": "Choose rounded linear bounds and decimal steps. Fixed limits preserve the exact endpoints.",
+        "returns": "A scale for x-axis or y-axis.",
+        "example": "(@ 5 number->string)",
+        "signatures": [
+          [
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "options": {
+            "type": "scale options",
+            "description": "Omit for four target intervals. Pass a count from 1 to 64 and optional one-argument label formatter, or a fixed axis with its own formatter."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "log-scale": {
+        "summary": "Compare orders of magnitude on a base-ten axis. Samples and bounds must be positive. Bar values and radial series require a zero baseline.",
+        "returns": "A scale for x-axis or y-axis.",
+        "example": "(@ 4)",
+        "signatures": [
+          [
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "options": {
+            "type": "scale options",
+            "description": "Omit for four target intervals. Pass a count from 1 to 64 and optional one-argument label formatter, or a fixed axis with its own formatter."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "calendar-scale": {
+        "summary": "Plot exact Unix seconds on X. Tick boundaries follow UTC calendar units. A fixed axis limits the visible window. Formatters receive raw seconds.",
+        "returns": "A calendar scale for x-axis.",
+        "example": "(@ :month 6)",
+        "signatures": [
+          [
+            "unit",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "unit": {
+            "type": "symbol",
+            "description": ":auto, :second, :minute, :hour, :day, :week, :month or :year. Weeks begin Monday."
+          },
+          "options": {
+            "type": "scale options",
+            "description": "Omit for four target intervals. Pass a count from 1 to 64 and optional one-argument label formatter, or a fixed axis with its own formatter."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "category-scale": {
+        "summary": "Place categories at consecutive zero-based X positions. Automatic thinning respects your minimum label stride. Original selection indices are retained.",
+        "returns": "A category scale for x-axis, equivalent to labels at stride one.",
+        "example": "(@ '(\"Mon\" \"Tue\" \"Wed\") 2)",
+        "signatures": [
+          [
+            "names"
+          ],
+          [
+            "names",
+            "stride"
+          ]
+        ],
+        "parameters": {
+          "names": {
+            "type": "list",
+            "description": "One nonempty string per observation."
+          },
+          "stride": {
+            "type": "integer",
+            "description": "Show every nth label or a multiple of that stride when space is tight."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "grid-lines": {
+        "summary": "Choose which axes draw guides. One value axis owns the grid even with two independent scales. Radar spokes follow X and rings follow Y.",
+        "returns": "A chart option.",
+        "example": "(@ :both #x414653)",
+        "signatures": [
+          [
+            "direction"
+          ],
+          [
+            "direction",
+            "rgb"
+          ]
+        ],
+        "parameters": {
+          "direction": {
+            "type": "symbol",
+            "description": ":x, :y, :both or :none."
+          },
+          "rgb": {
+            "type": "RGB",
+            "description": "24-bit RGB color."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "tick-style": {
+        "summary": "Size and tint axis labels. Crowded labels are thinned using measured text. Omit this option to follow the theme caption size.",
+        "returns": "A chart option.",
+        "example": "(@ 14 #x929ab2)",
+        "signatures": [
+          [
+            "size"
+          ],
+          [
+            "size",
+            "rgb"
+          ]
+        ],
+        "parameters": {
+          "size": {
+            "type": "number",
+            "description": "Logical text size from 8 to 48."
+          },
+          "rgb": {
+            "type": "RGB",
+            "description": "24-bit RGB color."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "point-shape": {
+        "summary": "Select a marker shape while retaining the same tap and keyboard identity. Hidden markers still show the selected point.",
+        "returns": "A line, scatter or radar series option.",
+        "example": "(@ :diamond 5)",
+        "signatures": [
+          [
+            "shape"
+          ],
+          [
+            "shape",
+            "radius"
+          ]
+        ],
+        "parameters": {
+          "shape": {
+            "type": "symbol",
+            "description": ":circle, :square, :diamond, :triangle or :none. Scatter must remain visible."
+          },
+          "radius": {
+            "type": "number",
+            "description": "Logical radius from 1 to 12, default 4."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "line-style": {
+        "summary": "Set the line width and an optional repeating dash pattern. Dash phase continues through vertices.",
+        "returns": "A line or radar series option.",
+        "example": "(@ 2 7 4)",
+        "signatures": [
+          [
+            "width"
+          ],
+          [
+            "width",
+            "dash",
+            "gap"
+          ]
+        ],
+        "parameters": {
+          "width": {
+            "type": "number",
+            "description": "Logical stroke width from 0.5 to 16."
+          },
+          "dash": {
+            "type": "number",
+            "description": "Drawn length from 1 to 1024."
+          },
+          "gap": {
+            "type": "number",
+            "description": "Blank length from 1 to 1024."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "gradient": {
+        "summary": "Fill bars along their value axis or shade below a line or inside radar. Use color separately for strokes, markers and legends.",
+        "returns": "A line, bar or radar series option.",
+        "example": "(@ #x84eccc #x243d66)",
+        "parameters": {
+          "start": {
+            "type": "RGB",
+            "description": "24-bit RGB color."
+          },
+          "end": {
+            "type": "RGB",
+            "description": "24-bit RGB color."
+          }
+        },
+        "since": "0.7.0"
+      },
+      "tooltip-view": {
+        "summary": "Supply a 40-unit view for the committed sample below the plot. A hover preview stays in the chart. The accessible value remains readable even with tooltip :none.",
+        "returns": "A chart option. Reserve 44 extra logical units.",
+        "example": "(@ (fn [series index text] (view/label :detail text)))",
+        "parameters": {
+          "render": {
+            "type": "procedure",
+            "description": "Receives series name, original zero-based index and formatted description. Return a moi view. Empty data uses a fallback label."
+          }
+        },
+        "since": "0.7.0"
       }
     }
   }

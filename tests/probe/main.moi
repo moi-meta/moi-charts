@@ -6,7 +6,8 @@
   moi/canvas
   moi/test/screen
   (open moi/test)
-  moi-charts:charts)
+  moi-charts:charts
+  moi-charts/scale)
 
 (def palette (charts/palette #x1a1d29 #xffffff #xbabed0 #x8cebae number->string))
 (def elapsed (charts/axis 0 100 5 number->string))
@@ -290,6 +291,78 @@
   (expect-raises error? (charts/bar-series "A" '(1) (charts/color 0) (charts/color 1)))
   (expect-raises error? (charts/chart :a (charts/bar-series "A" '(2))
       (charts/y-axis :left (charts/axis 1 3 2 number->string)))))
+
+(test "Logarithmic projections hit raw points in LTR and RTL and preserve zoom selection"
+  (def chart
+    (charts/chart :log
+      (charts/x-axis (charts/log-scale (charts/axis 1 1000 3 number->string)))
+      (charts/y-axis :left (charts/log-scale (charts/axis 1 100 2 number->string)))
+      (charts/scatter-series "Dose" '((1 1) (10 10) (1000 100))
+        (charts/point-shape :diamond 6))))
+  (expect (tap-chart chart 146 150) => '(chart-select log "Dose" 1))
+  (expect (tap-chart (view/direction :rtl chart) 243 150) => '(chart-select log "Dose" 1))
+  (expect (not (tap-chart chart 51 218)))
+  (expect (not (tap-chart chart 190 150))))
+
+(test "Calendar selection keeps a raw index, custom content and spoken value"
+  (defn dates [index]
+    (charts/chart :months
+      (charts/x-axis (charts/calendar-scale :month (charts/axis 1706745600 1711929600 4 scale/calendar-label)))
+      (charts/line-series "Run" '((1704067200 1) (1706745600 2) (1709251200 3) (1711929600 4))
+        (charts/line-style 2 6 4) (charts/gradient #x00bbaa #x440099))
+      (charts/tooltip :none)
+      (charts/tooltip-view (fn [series i caption] (view/label :badge (format "~a / ~a" i caption))))
+      (charts/selection "Run" index (fn [name i] (list :pick name i)))))
+  (def t (screen/mount (dates 0) 360 310))
+  (expect (view/node-description (screen/node t :months)) => "2024-02-01   Run 2")
+  (expect (view/node-name (screen/node t :badge)) => "1 / 2024-02-01   Run 2")
+  (screen/send! t '(key tab))
+  (expect (screen/send! t '(key right)) => '(pick "Run" 2))
+  (screen/render! t (dates 2) 360 310)
+  (expect (view/node-name (screen/node t :badge)) => "2 / 2024-03-01   Run 3"))
+
+(test "Thinned category labels keep keyboard stops and custom tweens honor reduced motion"
+  (defn plot [hidden]
+    (charts/chart :week (charts/x-axis (charts/category-scale '("Monday" "Tuesday" "Wednesday") 2))
+      (charts/bar-series "Day" '(1 2 3) (charts/gradient #xaabbcc #xffdd66))
+      (charts/line-series "Goal" '(2 2 2) (charts/point-shape :none))
+      (charts/y-axis :left (charts/linear-scale 5))
+      (charts/grid-lines :both #x888888) (charts/tick-style 18)
+      (charts/animate :tween .4 :ease-in-out)
+      (charts/legend :bottom hidden list)))
+  (def t (screen/mount (plot '()) 320 320))
+  (screen/send! t '(key tab))
+  (expect (screen/send! t '(key right)) => '(chart-select week "Day" 1))
+  (screen/render! t (plot '("Goal")) 320 320)
+  (screen/advance! t .1)
+  (expect (view/animating? t))
+  (screen/render! t (plot '()) 320 320)
+  (screen/advance! t .6)
+  (expect (not (view/animating? t)))
+  (view/set-reduced-motion! t #t)
+  (screen/render! t (plot '("Goal")) 320 320)
+  (expect (not (view/animating? t))))
+
+(test "Reject unsupported scales, ambiguous categories, invalid styling and bad callbacks"
+  (expect-raises error? (charts/chart :bad (charts/line-series "P" '(1 0))
+      (charts/y-axis :left (charts/log-scale))))
+  (expect-raises error? (charts/chart :bad (charts/bar-series "P" '(1 5))
+      (charts/y-axis :left (charts/log-scale))))
+  (expect-raises error? (charts/chart :bad (charts/line-series "P" '((1.5 2)))
+      (charts/x-axis (charts/calendar-scale :day))))
+  (expect-raises error? (charts/chart :bad (charts/labels '("a"))
+      (charts/x-axis (charts/category-scale '("b"))) (charts/bar-series "P" '(1))))
+  (expect-raises error? (charts/linear-scale 0))
+  (expect-raises error? (charts/linear-scale 4 #f))
+  (expect-raises error? (charts/y-axis :left (charts/calendar-scale :year)))
+  (expect-raises error? (charts/grid-lines :invalid))
+  (expect-raises error? (charts/line-style 2 0 1))
+  (expect-raises error? (charts/point-shape :star))
+  (expect-raises error? (charts/scatter-series "P" '((1 1)) (charts/point-shape :none)))
+  (expect-raises error? (charts/gradient 0 -1))
+  (expect-raises error? (charts/animate :spring 1 :linear))
+  (expect-raises error? (charts/animate :tween -1 :linear))
+  (expect-raises error? (charts/tooltip-view (fn [v] v))))
 
 (defevent update [index event]
   (on :pick [i]

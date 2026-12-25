@@ -1,7 +1,8 @@
 (library (moi-charts scale)
   (export series trace-points xy-segments nearest-index
           stream append-sample stream-samples zoom pan
-          pinch prepare-trace trace-window)
+          pinch prepare-trace trace-window
+          linear-ticks log-ticks calendar-ticks calendar-label)
   (import (chezscheme))
 
   (define (sample? n) (and (real? n) (finite? n)))
@@ -242,4 +243,94 @@
              (set! tail i)])))
       (flush)
       (reverse out)))
+
+  ;; Keep steps exact so a large offset cannot swallow a small interval.
+  (define (tick-range who lo hi count)
+    (unless (and (sample? lo) (sample? hi) (<= lo hi)
+                 (fixnum? count) (<= 1 count 64))
+      (error who "expected ordered finite limits and 1 to 64 intervals" lo hi count)))
+  (define (decade x)
+    (define guess (- (string-length (number->string (numerator x)))
+                     (string-length (number->string (denominator x)))))
+    (if (< x (expt 10 guess)) (- guess 1) guess))
+  (define (regular lo hi step)
+    (let* ([first (floor (/ lo step))] [last (max (+ first 1) (ceiling (/ hi step)))])
+      (map (lambda (k) (* (+ first k) step)) (iota (+ 1 (- last first))))))
+  (define (linear-ticks low high intervals)
+    (tick-range 'linear-ticks low high intervals)
+    (let* ([lo (exact low)] [hi (exact high)]
+           [span (if (= lo hi) (if (= hi 0) 1 (/ (abs hi) 2)) (- hi lo))]
+           [target (/ span intervals)] [unit (expt 10 (decade target))]
+           [step (* unit (find (lambda (m) (>= (* unit m) target)) '(1 2 5/2 5 10)))])
+      (if (= lo hi) (regular (- lo (/ span 2)) (+ hi (/ span 2)) step)
+          (regular lo hi step))))
+  (define (log-ticks low high intervals)
+    (tick-range 'log-ticks low high intervals)
+    (unless (> low 0) (error 'log-ticks "logarithms require positive values" low))
+    (let* ([a (decade (exact low))] [b (decade (exact high))]
+           [last (max (+ a 1) (if (= high (expt 10 b)) b (+ 1 b)))]
+           [step (max 1 (ceiling (/ (- last a) intervals)))])
+      (if (and (= last (+ a 1)) (>= intervals 3))
+          (map (lambda (n) (* n (expt 10 a))) '(1 2 5 10))
+          (map (lambda (i) (expt 10 (min last (+ a (* step i)))))
+               (iota (+ 1 (ceiling (/ (- last a) step))))))))
+
+  ;; UTC Gregorian calendar. Avoid host time zones and the Windows CRT's
+  ;; narrower time_t range. Day zero is 1970-01-01, a Thursday.
+  (define (year-start y)
+    (let ([n (- y 1)])
+      (+ (* 365 n) (div n 4) (- (div n 100)) (div n 400) -719162)))
+  (define (month-day y m)
+    (+ (year-start y) (vector-ref '#(0 31 59 90 120 151 181 212 243 273 304 334) (- m 1))
+       (if (and (> m 2) (= 366 (- (year-start (+ y 1)) (year-start y)))) 1 0)))
+  (define (civil seconds use)
+    (let* ([days (div seconds 86400)]
+           [estimate (+ 1 (div (* 400 (+ days 719162)) 146097))]
+           [year (cond [(> (year-start estimate) days) (- estimate 1)]
+                       [(<= (year-start (+ estimate 1)) days) (+ 1 estimate)]
+                       [else estimate])])
+      (let loop ([month 12])
+        (let ([delta (- days (month-day year month))])
+          (if (< delta 0) (loop (- month 1)) (use year month (+ 1 delta)))))))
+  (define (timestamp? n)
+    (and (integer? n) (exact? n) (<= -62135596800 n 253402300799)))
+  (define (calendar-label seconds)
+    (unless (timestamp? seconds) (error 'calendar-label "expected whole UTC seconds in years 1 through 9999"))
+    (civil seconds
+      (lambda (y m d)
+        (let ([date (format "~4,'0d-~2,'0d-~2,'0d" y m d)])
+          (if (zero? (mod seconds 86400)) date
+              (format "~a ~2,'0d:~2,'0d:~2,'0d" date (mod (div seconds 3600) 24)
+                      (mod (div seconds 60) 60) (mod seconds 60)))))))
+  (define (calendar-ticks low high unit intervals)
+    (define (month-index t)
+      (civil t (lambda (y m d) (+ (* 12 (- y 1)) (- m 1)))))
+    (define (from-month n)
+      (* 86400 (month-day (+ (div n 12) 1) (+ (mod n 12) 1))))
+    (tick-range 'calendar-ticks low high intervals)
+    (unless (and (timestamp? low) (timestamp? high))
+      (error 'calendar-ticks "expected whole UTC seconds in years 1 through 9999"))
+    (let* ([target (/ (- high low) intervals)]
+           [multiple (if (eq? unit 'auto)
+                         (or (find (lambda (step) (>= step target))
+                               '(1 5 15 30 60 300 900 1800 3600 10800 21600 43200 86400 604800))
+                             (if (< target 24192000) 'month 'year))
+                         (case unit [(second) 1] [(minute) 60] [(hour) 3600] [(day) 86400]
+                           [(week) 604800] [(month year) unit]
+                           [else (error 'calendar-ticks "unsupported calendar unit" unit)]))]
+           [monthly? (symbol? multiple)]
+           [origin (if (eqv? multiple 604800) -259200 0)]
+           [start (if monthly? (month-index low) (- low origin))]
+           [end (if monthly? (let ([m (month-index high)]) (if (= high (from-month m)) m (+ m 1)))
+                    (- high origin))]
+           [stride (case multiple [(month) 1] [(year) 12] [else multiple])]
+           [needed (max 1 (ceiling (/ (- end start) intervals stride)))]
+           [factor (if (eq? multiple 'month)
+                       (or (find (lambda (x) (>= x needed)) '(1 2 3 6 12)) needed) needed)]
+           [offset (if (eq? multiple 'year) 12 0)]
+           [points (map (lambda (k)
+                          (min 253402300799 (max -62135596800
+                            (if monthly? (from-month (- k offset)) (+ origin k)))))
+                     (regular (+ start offset) (+ end offset) (* stride factor)))])
+      points))
 )
