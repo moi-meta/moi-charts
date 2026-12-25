@@ -1,0 +1,220 @@
+(library (activity dashboard)
+  (export initial reduce dashboard light?)
+  (import
+    moi/view
+    moi/layout
+    moi/canvas
+    moi-charts:charts)
+
+  ;; Three weeks of illustrative data. Distances are in hundredths of a km.
+  (def days '("Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun"))
+  (def weeks '#("Sep 8 – 14" "Sep 15 – 21" "Sep 22 – 28"))
+  (def distances '#((384 678 540 325 710 429 567)
+                    (268 589 443 684 573 910 726)
+                    (659 352 613 822 429 730 941)))
+  (def steps '#((4816 8234 6573 4583 9235 5221 7621)
+                (3410 7280 5490 8040 7120 11216 9210)
+                (8400 4800 7246 10244 5100 8822 11870)))
+  (def activities '#(((25 34 31 18 42 17 42) (20 12 16 28 20 14 6) (25 38 14 18 34 22 17))
+                     ((14 21 16 32 25 36 38) (17 28 10 16 15 38 12) (10 15 19 30 18 22 32))
+                     ((35 16 24 38 12 24 42) (12 18 25 22 20 16 32) (15 12 24 12 16 20 22))))
+  (def names '("Walk" "Ride" "Run"))
+  (defstruct State {.week 1 .day 3 .light #f .visible '(0 1 2)})
+  (def initial (State-new {}))
+  (defn light? [s] s.light)
+  (defevent reduce [s event]
+    (on :pick [i]
+      => (State-update s {.day i}))
+    (on :week [d]
+      => (State-update s {.week (modulo (+ s.week d) 3)}))
+    (on :mode []
+      => (State-update s {.light (not s.light)}))
+    (on :layer [i]
+      => (let [next (if (memv i s.visible) (remv i s.visible) (cons i s.visible))]
+           (if (null? next) s (State-update s {.visible next}))))
+    (else => s))
+
+  (defn page [s] (if s.light #xf2f5f8 #x10121c))
+  (defn surface [s] (if s.light #xffffff #x1a1d2a))
+  (defn ink [s] (if s.light #x161b29 #xf6f7fc))
+  (defn muted [s] (if s.light #x536179 #xa6aabe))
+  (defn lime [s] (if s.light #x307028 #xd6fc49))
+  (defn mint [s] (if s.light #x078059 #x83f6a4))
+  (defn coral [s] (if s.light #xd43959 #xff7880))
+  (defn blue [s] (if s.light #x3669d9 #x81afff))
+  (def regular "fonts/Outfit_400Regular.ttf")
+  (def bold "fonts/Outfit_600SemiBold.ttf")
+  (defn colors [s accent show]
+    (charts/palette (surface s) (ink s) (muted s) accent show regular))
+  (defn sample [s table] (list-ref (vector-ref table s.week) s.day))
+  (defn km [n] (format "~a.~2,'0d" (div n 100) (mod n 100)))
+  (defn mins [n] (format "~a min" n))
+  (defn grouped [n] (if (< n 1000) (number->string n)
+      (format "~a,~3,'0d" (div n 1000) (mod n 1000))))
+  (defn pick [i] (list :pick i))
+  (defn date [s] (format "~a, Sep ~a" (list-ref days s.day) (+ 8 (* 7 s.week) s.day)))
+  (def at view/at)
+  (defn rect [x y w h r color] (canvas/rounded-rect (layout/bounds x y w h) r color))
+  (defn disk [x y r color] (rect (- x r) (- y r) (+ r r) (+ r r) r color))
+  (defn word [x y size text font color align]
+    (let [b (canvas/measure-text size text font)]
+      (canvas/label (- x (* align (layout/width b))) (- y (* .5 (layout/height b))) size color text font)))
+  (defn glyph [x y angle length width color]
+    (canvas/with ([translate x y] [rotate angle])
+      (rect (* -.5 length) (* -.5 width) length width (* .5 width) color)))
+  (defview art [key draw]
+    (view/paint-local [tree node w h] (view/spacer key) (draw w h)))
+  (defview backdrop [s]
+    (art :backdrop (fn [w h]
+        (canvas/with ([opacity .11]) (rect 0 0 w h 26 (muted s)))
+        (rect 1 1 (- w 2) (- h 2) 25 (surface s)))))
+  (defn cue [tree node w h s]
+    (case (view/interaction tree node)
+      [(hover pressed)
+        (canvas/with ([opacity (if (eq? node (view/pressed tree)) .16 .08)])
+          (rect 0 0 w h 14 (ink s)))]
+      [(focus)
+        (rect 0 0 w h 14 (lime s))
+        (rect 2 2 (- w 4) (- h 4) 12 (surface s))]))
+  (defview arrow [s d]
+    (view/paint-local [tree node w h]
+      (view/button (if (< d 0) :prev :next) (if (< d 0) "Previous week" "Next week") (list :week d))
+      (cue tree node w h s)
+      (glyph 22 19 (* d .78) 10 2.2 (ink s))
+      (glyph 22 25 (* d -.78) 10 2.2 (ink s))))
+  (defview mode [s]
+    (view/paint-local [tree node w h]
+      (view/button :mode (if s.light "Dark theme" "Light theme") '(mode))
+      (rect 0 0 w h 15 (surface s))
+      (cue tree node w h s)
+      (if s.light
+        (begin (disk 22 22 10 (ink s)) (disk 26 18 9 (surface s)))
+        (begin
+          (disk 22 22 5 (lime s))
+          (for-each (fn [i] (let [a (* i .785398)]
+                (glyph (+ 22 (* 9 (cos a))) (+ 22 (* 9 (sin a))) a 3 1.8 (lime s)))) (iota 8))))))
+  (defview heading [s w]
+    (let* [slim (< w 444) narrow (< w 340) span (if narrow 169 195) start (- w span (if narrow 48 56))]
+      (view/stack :heading :start :start
+        (art :title (fn [width height]
+            (unless slim
+              (rect 0 5 44 44 14 (lime s))
+              (let [color (if s.light #xffffff #x11151c)]
+                (glyph 13 29 -1.26 13 4.5 color)
+                (glyph 22 26 -1.26 24 4.5 color)
+                (glyph 31 25 -1.26 13 4.5 color)))
+            (word (if slim 0 60) 27 (if slim (if (< w 314) 17 23) 32) "Activity" bold (ink s) 0)
+            (rect start 5 span 44 15 (surface s))
+            (word (+ start (* .5 span)) 27 (if narrow 13 15)
+              (vector-ref weeks s.week) bold (ink s) .5)))
+        (at start 5 44 44 (arrow s -1))
+        (at (- (+ start span) 44) 5 44 44 (arrow s 1))
+        (at (- w 44) 5 44 44 (mode s)))))
+  (defview distance [s w h]
+    (let* [n (apply + (vector-ref distances s.week)) text (km n) size (if (< w 380) 32 38)
+        previous (apply + (vector-ref distances (max 0 (- s.week 1))))
+        delta (exact (round (* 100 (- (/ n previous) 1))))
+        color (if (< delta 0) (coral s) (mint s))]
+      (view/stack :distance :start :start
+        (backdrop s)
+        (art :summary (fn [width height]
+            (word 24 32 18 "Weekly distance" bold (ink s) 0)
+            (word 24 74 size text bold (ink s) 0)
+            (word (+ 32 (layout/width (canvas/measure-text size text bold))) 79 17 "km" regular (muted s) 0)
+            (when (> s.week 0)
+              (canvas/with ([opacity .12]) (rect (- width 90) 19 66 27 13 color))
+              (word (- width 57) 32 13 (format "~a~a%" (if (< delta 0) "" "+") delta) bold color .5)
+              (when (> width 420)
+                (word (- width 102) 32 13 "vs last week" regular (muted s) 1)))))
+        (at 10 100 (- w 20) (- h 117)
+          (charts/trend :distance-chart "Distance in kilometres" days (vector-ref distances s.week)
+            s.day pick (colors s (mint s) (fn [x] (string-append (km x) " km"))))))))
+  (defview goal [s w h]
+    (let [v (sample s steps)]
+      (view/stack :steps :start :start
+        (backdrop s)
+        (art :summary (fn [width height]
+            (word 24 32 18 "Daily goal" bold (ink s) 0)
+            (word (- width 24) 32 14 (date s) regular (muted s) 1)))
+        (at 8 51 (- w 16) (- h 63)
+          (charts/gauge :gauge "Steps" v 10000 (colors s (lime s) grouped))))))
+  (defn hue [s i] (list-ref (list (blue s) (coral s) (mint s)) i))
+  (defview legend [s i]
+    (let* [label (list-ref names i) on (and (memv i s.visible) #t)
+        amount (list-ref (list-ref (vector-ref activities s.week) i) s.day)]
+      (view/paint-local [tree node w h]
+        (view/disabled (and on (= (length s.visible) 1))
+          (view/checkbox i (string-append label ", " (mins amount)) on (list :layer i)))
+        (cue tree node w h s)
+        (let [x (- (* .5 w) (if (< w 114) 36 43)) y (* .5 h)]
+          (disk x y 5 (hue s i))
+          (unless on (disk x y 3 (surface s)))
+          (word (+ x 10) y (if (< w 114) 12 14)
+            (if on (format "~a  ~am" label amount) label) regular
+            (if on (ink s) (muted s)) 0)
+          (unless on (rect (+ x 8) y 36 1 0 (muted s)))))))
+  (defview training [s w h]
+    (let* [rows (vector-ref activities s.week)
+        enabled (filter (fn [i] (memv i s.visible)) (iota 3))
+        layers (map (fn [i] (charts/layer (list-ref names i) (hue s i) (if (memv i enabled) (list-ref rows i) '(0 0 0 0 0 0 0)))) (iota 3))
+        third (/ (- w 24) 3)]
+      (view/stack :training :start :start
+        (backdrop s)
+        (art :summary (fn [width height]
+            (word 24 32 18 "Weekly training" bold (ink s) 0)
+            (word (- width 24) 32 14 (mins (apply + (map (fn [i] (apply + (list-ref rows i))) enabled)))
+              bold (muted s) 1)))
+        (at 18 55 (- w 36) (- h 118)
+          (charts/stacked-bars :minutes "Training time" days layers s.day pick (colors s (lime s) mins)))
+        (at 12 (- h 55) third 44 (legend s 0))
+        (at (+ 12 third) (- h 55) third 44 (legend s 1))
+        (at (+ 12 third third) (- h 55) third 44 (legend s 2)))))
+  (defview measurement [s heart height]
+    (let* [title (if heart "Heart rate" "Energy") unit (if heart "bpm" "kcal")
+        accent (if heart (coral s) (blue s))
+        seed (+ (* 7 s.week) s.day)
+        amount (if heart (+ 102 (mod (* seed 13) 37)) (div (sample s steps) 17))
+        points (map (fn [i]
+            (if heart (+ 2 (* 3 (sin (+ (* i .75) seed))) (* 1.8 (cos (* i .29))) (if (= (mod (+ i seed) 11) 4) 6 0))
+              (+ (* .5 i) (* 3 (sin (+ seed (* .6 i)))) (* 1.2 (cos (* i 1.7)))))) (iota 34))]
+      (view/stack (if heart :heart :energy) :start :start
+        (backdrop s)
+        (view/paint-local [tree node w h] (view/size #f height (view/label :stat (format "~a, ~a ~a" title amount unit)))
+          (let* [compact (< w 278) pad (if compact 17 24)
+              size (if compact 26 32) value (number->string amount)
+              y (if compact 60 (* h .63))]
+            (word pad (if compact 26 (* h .31)) (if compact 15 17) title bold (ink s) 0)
+            (word pad y size value bold (ink s) 0)
+            (word (+ pad 6 (layout/width (canvas/measure-text size value bold))) (+ y 3)
+              (if compact 12 14) unit regular (muted s) 0)
+            (charts/area points
+              (if compact (layout/bounds pad 87 (- w (* 2 pad)) (- h 103))
+                (layout/bounds (* w .47) (* h .25) (- (* w .53) 21) (* h .54))) accent 1 (surface s)))))))
+  (defview dashboard [s viewport safe]
+    (let* [width (layout/width safe) height (layout/height safe)
+        wide (>= width 760) margin (if wide 32 14)
+        w (max 282 (min (if wide 1200 480) (- width (* 2 margin))))
+        gap (if wide 18 14) col (if wide (* .575 (- w gap)) w)
+        side (if wide (- w gap col) w) split (+ col gap)
+        y (if wide 94 78) a (if wide 340 288)
+        b (if wide 318 300) bottom (+ y a gap) half (* .5 (- b gap))
+        training-top (if wide bottom (+ bottom 246 gap))
+        stats (if wide bottom (+ training-top b gap))
+        content (+ stats (if wide b 154) 24)
+        mid (* .5 (- w gap)) left (* .5 (- width w))]
+      (view/stack :scene :start :start
+        (art :page (fn [sw sh] (rect 0 0 sw sh 0 (page s))))
+        (at (layout/x safe) (layout/y safe) width height
+          (view/scroll-view :scroll
+            (view/size width content
+              (view/stack :layout :start :start
+                (at left (if wide 19 10) w 54 (heading s w))
+                (at left y col a (distance s col a))
+                (at (if wide (+ left split) left) (if wide y bottom)
+                  side (if wide a 246) (goal s side (if wide a 246)))
+                (at left training-top col b (training s col b))
+                (at (if wide (+ left split) left) stats
+                  (if wide side mid) (if wide half 154) (measurement s #t (if wide half 154)))
+                (at (if wide (+ left split) (+ left mid gap))
+                  (if wide (+ stats half gap) stats)
+                  (if wide side mid) (if wide half 154) (measurement s #f (if wide half 154)))))))))))

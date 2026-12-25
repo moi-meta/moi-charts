@@ -1,0 +1,16 @@
+(import
+  moi/canvas
+  moi/view
+  (open activity/dashboard))
+
+(defevent update [state event]
+  (on :start []
+    => (canvas/window-size! 1120 794)
+       state)
+  (else => (reduce state event)))
+
+(defview page [state viewport safe]
+  (view/system-bars! (light? state) (light? state))
+  (dashboard state viewport safe))
+
+(view/run-viewport initial update page)

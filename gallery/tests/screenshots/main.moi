@@ -1,0 +1,44 @@
+(import
+  (open moi/test)
+  moi/view
+  moi/layout
+  moi/test/screen
+  (open activity/dashboard))
+
+(defn render [name model w h scale]
+  (let [box (layout/bounds 0 0 w h)]
+    (screen/check-screenshot name (dashboard model box box) w h scale 0 #f 1)))
+(test "Desktop" (render "activity" initial 1120 794 1))
+(test "Portrait" (render "phone" initial 390 1140 2))
+(test "Light" (render "light" (reduce initial '(mode)) 820 794 1))
+
+(test "Choosing a day updates both charts and the gauge, then reversing a filter interrupts the bars"
+  (def box (layout/bounds 0 0 1120 794))
+  (defn page [s] (dashboard s box box))
+  (def t (screen/mount (page initial) 1120 794))
+  (screen/send! t '(down 54 305 0))
+  (def event (screen/send! t '(up 54 305 .05)))
+  (expect event => '(pick 0))
+  (def monday (reduce initial event))
+  (screen/render! t (page monday) 1120 794)
+  (expect (view/node-value (screen/node t :minutes)) => 0)
+  (expect (view/node-description (screen/node t :gauge)) => "3,410 / 10,000")
+  (screen/advance! t .6)
+  (def hide (screen/tap! t 1 1.0))
+  (expect hide => '(layer 1))
+  (screen/render! t (page (reduce monday hide)) 1120 794)
+  (expect (view/animating? t))
+  (screen/advance! t .06)
+  (screen/render! t (page monday) 1120 794)
+  (screen/advance! t .45)
+  (expect (not (view/animating? t)))
+  (expect (screen/tap! t :next 2.0) => '(week 1))
+  (expect (screen/tap! t :mode 2.2) => '(mode)))
+
+(test "Vertical swipes on the plot scroll the single-column dashboard"
+  (let* [box (layout/bounds 0 0 360 720)
+      t (screen/mount (dashboard initial box box) 360 720)]
+    (screen/send! t '(down 160 295 0))
+    (screen/send! t '(move 164 160 .1))
+    (screen/send! t '(up 164 110 .2))
+    (expect (> (view/scroll-position (screen/node t :scroll)) 0))))
