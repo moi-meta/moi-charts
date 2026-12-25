@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Use moi 2.7.0 multi-touch for pinch zoom and two-finger pan. Keep arrows, Home, End and single-finger scrubbing on visible samples.
+- Share the selected time across windows, highlight a range and add annotations, thresholds or a separate right axis.
+- Retain bounded histories and reduce dense traces without replacing raw readouts with interpolated values.
+- Explore the simulated run in Motion with linked zoom, a draggable overview and pausable replay.
+
 ## 0.4.0
 
 - Inspect irregular timestamps and multiple series on numeric axes. Choose automatic, visible or hidden markers and linear, stepped or monotone interpolation. Missing observations split the trace.

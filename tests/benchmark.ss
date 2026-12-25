@@ -38,3 +38,29 @@
               (quotient (+ (* 1000000000 (time-second dt)) (time-nanosecond dt)) count)
               (quotient (- (sstats-bytes (statistics)) bytes) count)))))))
 (for-each lookup-benchmark '(37 433 100001))
+
+;; Warm the index before timing. Vary the left edge on each request.
+(define (benchmark name count sample)
+  (sample 0)
+  (collect)
+  (let ([start (current-time 'time-monotonic)] [bytes (sstats-bytes (statistics))])
+    (do ([i 0 (+ i 1)]) ((= i count)) (sample i))
+    (let ([dt (time-difference (current-time 'time-monotonic) start)])
+      (printf "~a over ~a iterations, ~a ns/op, ~a bytes/op\n" name count
+        (div (+ (* 1000000000 (time-second dt)) (time-nanosecond dt)) count)
+        (div (- (sstats-bytes (statistics)) bytes) count)))))
+(let ([trace (prepare-trace (map (lambda (x) (list x (if (= x 20000) 999 (mod x 83))))
+                            (iota 100001)))])
+  (benchmark "100001 readings to 320 buckets" 50
+    (lambda (i)
+      (let ([ps (trace-window trace i 100000 320)])
+        (unless (and (<= (length ps) 1282) (member '(20000 999) ps))
+          (error 'reduce "lost peak or exceeded point budget")))))
+  (benchmark "500-reading pan in 100001" 1000
+    (lambda (i) (trace-window trace i (+ i 499) 120))))
+(let ([history (stream 256)] [x 0])
+  (benchmark "rolling append" 100000
+    (lambda (i)
+      (set! x (+ 1 x))
+      (set! history (append-sample history x i))))
+  (unless (= (length (stream-samples history)) 256) (error 'stream "capacity")))

@@ -65,6 +65,158 @@
           }
         },
         "since": "0.4.0"
+      },
+      "stream": {
+        "summary": "Start a bounded immutable stream with amortized constant-time append.",
+        "returns": "An empty stream.",
+        "example": "(@ 600)",
+        "parameters": {
+          "capacity": {
+            "type": "integer",
+            "description": "Positive maximum number of retained observations."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "append-sample": {
+        "summary": "Append a strictly newer observation, dropping the oldest if full.",
+        "returns": "A new stream. The original is unchanged.",
+        "example": "(@ history 125 142)",
+        "parameters": {
+          "history": {
+            "type": "stream",
+            "description": "A snapshot returned by stream or append-sample."
+          },
+          "x": {
+            "type": "number",
+            "description": "Finite data coordinate."
+          },
+          "y": {
+            "type": "number",
+            "description": "A finite reading or #f for a gap."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "stream-samples": {
+        "summary": "Take a chronological snapshot for dataset. Time and space scale with retained length.",
+        "returns": "A fresh list of (x y) pairs.",
+        "example": "(@ history)",
+        "parameters": {
+          "history": {
+            "type": "stream",
+            "description": "A snapshot returned by stream or append-sample."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "prepare-trace": {
+        "summary": "Validate increasing timestamps and index a trace once for repeated reduction.",
+        "returns": "A trace index.",
+        "example": "(@ '((0 2) (4 8) (7 #f)))",
+        "parameters": {
+          "samples": {
+            "type": "list",
+            "description": "Strictly increasing (x y) pairs with #f for gaps."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "trace-window": {
+        "summary": "Reduce by X distance, retaining endpoints, extrema in order and breaks. Includes one neighbor per side for edge interpolation.",
+        "returns": "A list of original observations. Runs separated by gaps reduce separately.",
+        "example": "(@ trace 0 600 120)",
+        "parameters": {
+          "trace": {
+            "type": "trace",
+            "description": "Index from prepare-trace."
+          },
+          "low": {
+            "type": "number",
+            "description": "Inclusive lower X limit."
+          },
+          "high": {
+            "type": "number",
+            "description": "Inclusive upper X limit must exceed low."
+          },
+          "buckets": {
+            "type": "integer",
+            "description": "Horizontal grouping budget from 1 to 16384."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "zoom": {
+        "summary": "Magnify around a horizontal fraction. Clamp the window to the data domain.",
+        "returns": "New (low high) limits.",
+        "example": "(@ '(0 60) '(0 60) 2 1/2)",
+        "parameters": {
+          "domain": {
+            "type": "list",
+            "description": "Full (low high) data limits."
+          },
+          "window": {
+            "type": "list",
+            "description": "Current (low high) interval within domain."
+          },
+          "factor": {
+            "type": "number",
+            "description": "Positive magnification. Two halves the visible width."
+          },
+          "anchor": {
+            "type": "number",
+            "description": "Fraction from 0 to 1 that stays under the cursor."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "pan": {
+        "summary": "Shift the visible interval without stretching it.",
+        "returns": "New (low high) limits clamped to domain.",
+        "example": "(@ '(0 60) '(10 25) 5)",
+        "parameters": {
+          "domain": {
+            "type": "list",
+            "description": "Full (low high) data limits."
+          },
+          "window": {
+            "type": "list",
+            "description": "Current (low high) interval within domain."
+          },
+          "delta": {
+            "type": "number",
+            "description": "Signed shift in data units."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "pinch": {
+        "summary": "Zoom and pan in one step. Quantize long fractions to a billionth of the domain.",
+        "returns": "New (low high) limits.",
+        "example": "(@ '(0 60) '(0 60) 2 .5 .4)",
+        "parameters": {
+          "domain": {
+            "type": "list",
+            "description": "Full (low high) data limits."
+          },
+          "window": {
+            "type": "list",
+            "description": "Current (low high) interval within domain."
+          },
+          "factor": {
+            "type": "number",
+            "description": "Positive magnification. Two halves the visible width."
+          },
+          "from": {
+            "type": "number",
+            "description": "Previous midpoint as a fraction of the width."
+          },
+          "to": {
+            "type": "number",
+            "description": "Current midpoint as a fraction of the width."
+          }
+        },
+        "since": "0.5.0"
       }
     },
     "moi-charts": {
@@ -588,7 +740,7 @@
       },
       "timeline": {
         "summary": "Inspect a time series by hover, drag, tap or keyboard. Hover previews linked plots without committing a selection. Use the same X limits and timestamps to synchronize peers.",
-        "returns": "A controlled slider over observations, or a label for one X. The change callback receives X.",
+        "returns": "A keyboard slider over visible observations, a button for one visible stop, or a label for empty windows and single-point datasets. Keep change pure. It maps X to an event.",
         "example": "(@ :pulse \"Heart rate\" chart 60 (fn [x] (list :pin x)) (list :energy))",
         "signatures": [
           [
@@ -634,6 +786,158 @@
           }
         },
         "since": "0.4.0"
+      },
+      "viewport": {
+        "summary": "Restrict painting and keyboard stops to an X interval within the original axis. Raw readout still covers all data.",
+        "returns": "A plot sharing the original observations.",
+        "example": "(@ chart 60 180)",
+        "parameters": {
+          "chart": {
+            "type": "plot",
+            "description": "Prepared chart returned by plot or viewport."
+          },
+          "low": {
+            "type": "number",
+            "description": "Inclusive lower X limit."
+          },
+          "high": {
+            "type": "number",
+            "description": "Inclusive upper X limit must exceed low."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "right-axis": {
+        "summary": "Assign an independent right Y scale and readout format before calling plot.",
+        "returns": "A dataset with its own Y units.",
+        "example": "(@ power watts number->string)",
+        "parameters": {
+          "dataset": {
+            "type": "dataset",
+            "description": "The series to measure on the right."
+          },
+          "axis": {
+            "type": "axis",
+            "description": "Reuse one independent axis for all right-side datasets."
+          },
+          "formatter": {
+            "type": "procedure",
+            "description": "Return a nonempty string for a numerical reading."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "annotation": {
+        "summary": "Label an event at X. Guides outside the viewport disappear.",
+        "returns": "A vertical guide for with-guides.",
+        "example": "(@ 120 \"Lap\" #xf5b648)",
+        "parameters": {
+          "x": {
+            "type": "number",
+            "description": "Finite data coordinate."
+          },
+          "label": {
+            "type": "string",
+            "description": "Nonempty guide text for the chart and its accessibility description."
+          },
+          "color": {
+            "type": "RGB",
+            "description": "24-bit RGB color."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "reference-line": {
+        "summary": "Mark a threshold on the left Y scale. Supply a finite Y.",
+        "returns": "A horizontal guide for with-guides.",
+        "example": "(@ 160 \"Target\" #xf5b648)",
+        "parameters": {
+          "y": {
+            "type": "number",
+            "description": "Finite threshold on the left Y axis."
+          },
+          "label": {
+            "type": "string",
+            "description": "Nonempty guide text for the chart and its accessibility description."
+          },
+          "color": {
+            "type": "RGB",
+            "description": "24-bit RGB color."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "highlight": {
+        "summary": "Shade the visible intersection of an interval. The label is announced with the chart.",
+        "returns": "A range for with-guides.",
+        "example": "(@ 90 140 \"Sprint\" #x33aaee)",
+        "parameters": {
+          "low": {
+            "type": "number",
+            "description": "Inclusive lower X limit."
+          },
+          "high": {
+            "type": "number",
+            "description": "Inclusive upper X limit must exceed low."
+          },
+          "label": {
+            "type": "string",
+            "description": "Nonempty guide text for the chart and its accessibility description."
+          },
+          "color": {
+            "type": "RGB",
+            "description": "24-bit RGB color."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "with-guides": {
+        "summary": "Replace the guide layer and expose its labels to assistive technology.",
+        "returns": "A plot sharing the observation tables.",
+        "example": "(@ chart (list target lap))",
+        "parameters": {
+          "chart": {
+            "type": "plot",
+            "description": "Prepared chart returned by plot or viewport."
+          },
+          "guides": {
+            "type": "list",
+            "description": "Annotation, highlight or reference-line values in paint order."
+          }
+        },
+        "since": "0.5.0"
+      },
+      "pinchable": {
+        "summary": "Enable native pinch and two-finger pan on a timeline. Uses chart gutters and text scale to map both centers to fractions of the data area. Requires moi 2.7.",
+        "returns": "An element retaining slider, mouse and keyboard interaction.",
+        "example": "(@ chart 320 theme/night :ltr (fn [k from to] (list :zoom k from to)) plot-view)",
+        "parameters": {
+          "chart": {
+            "type": "plot",
+            "description": "The same prepared plot passed to timeline."
+          },
+          "width": {
+            "type": "number",
+            "description": "Positive logical width of the timeline including axis labels."
+          },
+          "theme": {
+            "type": "theme",
+            "description": "The same scaled theme used to render the chart."
+          },
+          "direction": {
+            "type": "symbol",
+            "description": "Use :ltr or :rtl to match the element."
+          },
+          "change": {
+            "type": "procedure",
+            "description": "Receives relative magnification, old anchor and new anchor in [0,1]. Return an event or #f. Apply scale/pinch in the reducer."
+          },
+          "element": {
+            "type": "element",
+            "description": "Timeline element without another touch handler."
+          }
+        },
+        "since": "0.5.0"
       }
     }
   }

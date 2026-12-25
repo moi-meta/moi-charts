@@ -1,0 +1,6 @@
+{
+  "id": "org.moi.probe.chartstream",
+  "name": "ChartStream",
+  "version": "0.1.0",
+  "executable": "ChartStream"
+}

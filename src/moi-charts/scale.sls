@@ -1,5 +1,7 @@
 (library (moi-charts scale)
-  (export series trace-points xy-segments nearest-index)
+  (export series trace-points xy-segments nearest-index
+          stream append-sample stream-samples zoom pan
+          pinch prepare-trace trace-window)
   (import (chezscheme))
 
   (define (sample? n) (and (real? n) (finite? n)))
@@ -126,4 +128,118 @@
               (error 'xy-segments "expected strictly increasing finite (x y) pairs with #f for gaps" p))
             (if (cadr p)
                 (loop (cdr rest) (car p) (cons (list (exact (car p)) (exact (cadr p))) run) out)
-                (loop (cdr rest) (car p) '() (flush run out))))))))
+                (loop (cdr rest) (car p) '() (flush run out)))))))
+
+  ;; Immutable, two-list queue. No timer owns the samples and old models
+  ;; remain usable in a replay. Reversal happens at most once per sample.
+  (define-record-type history (fields limit count last front back))
+  (define (stream capacity)
+    (unless (and (fixnum? capacity) (positive? capacity))
+      (error 'stream "expected a positive capacity" capacity))
+    (make-history capacity 0 #f '() '()))
+  (define (append-sample history x y)
+    (unless (and (history? history) (sample? x) (or (not y) (sample? y))
+                 (or (not (history-last history)) (> x (history-last history))))
+      (error 'append-sample "expected a newer finite X and finite Y or #f" x y))
+    (let* ([limit (history-limit history)] [n (history-count history)]
+           [front (history-front history)] [back (history-back history)]
+           [p (list x y)])
+      (cond [(< n limit) (make-history limit (+ n 1) x front (cons p back))]
+            [(pair? front) (make-history limit limit x (cdr front) (cons p back))]
+            [else (make-history limit limit x (cdr (reverse back)) (list p))])))
+  (define (stream-samples history)
+    (unless (history? history) (error 'stream-samples "expected a stream"))
+    (map (lambda (p) (list (car p) (cadr p)))
+         (append (history-front history) (reverse (history-back history)))))
+
+  ;; Both windows are (low high). The datum under 'from' stays under 'to'
+  ;; until a boundary is reached. Use the same rule for drag, zoom and pinch.
+  (define (range? p)
+    (and (list? p) (= (length p) 2) (for-all sample? p) (< (car p) (cadr p))))
+  (define (pinch domain window factor from to)
+    (unless (and (range? domain) (range? window)
+                 (<= (car domain) (car window) (cadr window) (cadr domain))
+                 (sample? factor) (positive? factor)
+                 (for-all (lambda (p) (and (sample? p) (<= 0 p 1))) (list from to)))
+      (error 'pinch "expected nested limits, positive magnification and unit anchors"))
+    (let* ([a (exact (car domain))] [b (exact (cadr domain))]
+           [x (exact (car window))] [dx (- (exact (cadr window)) x)]
+           [span (- b a)]
+           ;; Bound denominator growth when many fractional gestures accumulate.
+           [quantum (/ span 1000000000)]
+           [round-to (lambda (v) (if (< (denominator v) 1000000000) v (* quantum (round (/ v quantum)))))]
+           [width (min span (max quantum (round-to (/ dx (exact factor)))))]
+           [start (min (- b width) (max a (+ a (round-to (- (+ (- x a) (* dx (exact from)))
+                                                          (* width (exact to)))))))])
+      (list start (+ start width))))
+  (define (zoom domain window factor anchor)
+    (pinch domain window factor anchor anchor))
+  (define (pan domain window delta)
+    (unless (and (range? window) (sample? delta)) (error 'pan "expected limits and a finite offset"))
+    (unless (and (range? domain) (<= (car domain) (car window) (cadr window) (cadr domain)))
+      (error 'pan "expected a window inside the domain"))
+    (let* ([width (- (exact (cadr window)) (exact (car window)))]
+           [low (max (exact (car domain))
+                  (min (- (exact (cadr domain)) width) (+ (exact (car window)) (exact delta))))])
+      (list low (+ low width))))
+
+  ;; Index once. Each viewport scans only visible samples plus one neighbor
+  ;; per edge. Sparse gaps are retained as separators, never averaged in.
+  (define-record-type indexed-trace (fields (immutable points trace-points-vector) xs))
+  (define (prepare-trace samples)
+    (unless (and (pair? samples) (list? samples))
+      (error 'prepare-trace "expected at least one observation"))
+    (let ([last #f] [points '()])
+      (for-each (lambda (p)
+                 (unless (and (list? p) (= 2 (length p)) (sample? (car p))
+                              (or (not last) (< last (car p)))
+                              (or (not (cadr p)) (sample? (cadr p))))
+                   (error 'prepare-trace "expected increasing finite (x y) pairs with #f for gaps" p))
+                 (set! last (car p))
+                 (set! points (cons (list (car p) (cadr p)) points))) samples)
+      (make-indexed-trace (list->vector (reverse points)) (list->vector (map car samples)))))
+  (define (trace-window trace low high buckets)
+    (unless (and (indexed-trace? trace) (sample? low) (sample? high) (< low high)
+                 (fixnum? buckets) (<= 1 buckets 16384))
+      (error 'trace-window "expected a trace, increasing bounds and 1 to 16384 buckets"))
+    (let* ([raw (trace-points-vector trace)] [xs (indexed-trace-xs trace)]
+           [last (- (vector-length xs) 1)]
+           [l (nearest-index xs low)] [r (nearest-index xs high)]
+           [start (if (> (vector-ref xs l) low) (max 0 (- l 1)) l)]
+           [end (if (< (vector-ref xs r) high) (min last (+ 1 r)) r)]
+           [out '()] [first #f] [mn #f] [mx #f] [tail #f]
+           [narrow? (> (- end start) (* 4 buckets))]
+           [step (/ (- (exact high) (exact low)) buckets)]
+           [boundary low] [column 0])
+      (define (emit i)
+        (let ([p (vector-ref raw i)]) (set! out (cons (list (car p) (cadr p)) out))))
+      (define (y i) (cadr (vector-ref raw i)))
+      (define (flush)
+        (when first
+          (emit first)
+          (let ([a (min mn mx)] [b (max mn mx)])
+            (when (< first a tail) (emit a))
+            (when (and (not (= a b)) (< first b tail)) (emit b)))
+          (unless (= first tail) (emit tail))
+          (set! first #f)))
+      (do ([i start (+ i 1)]) ((> i end))
+        (let ([x (vector-ref xs i)])
+          (cond
+            [(or (not narrow?) (< x low) (> x high) (not (y i)))
+             (flush)
+             (when (or (y i) (null? out) (cadar out)) (emit i))]
+            [else
+             (when (and (>= x boundary) (< column buckets))
+               (flush)
+               (set! column (min buckets (+ column 1)))
+               (set! boundary (+ (exact low) (* column step)))
+               (when (and (>= x boundary) (< column buckets))
+                 (set! column (min buckets (+ 1 (floor (/ (- (exact x) (exact low)) step)))))
+                 (set! boundary (+ (exact low) (* column step)))))
+             (unless first (set! first i) (set! mn i) (set! mx i))
+             (when (< (y i) (y mn)) (set! mn i))
+             (when (> (y i) (y mx)) (set! mx i))
+             (set! tail i)])))
+      (flush)
+      (reverse out)))
+)

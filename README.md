@@ -1,17 +1,17 @@
 # moi-charts
 
-**0.4.0** for [moi 2.6](https://github.com/moi-meta/moi/releases/tag/v2.6.0) · [API reference](https://moi-meta.github.io/moi/v2.6.0/#moi-charts@0.4.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.4.0) · [Release notes](CHANGELOG.md)
+**0.5.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.5.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.5.0) · [Release notes](CHANGELOG.md)
 
-Inspect a run one reading at a time. Drag across the heart rate chart to follow energy at the same instant, then change the sampling interval without losing your place. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
+Pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
-[![Linked heart rate and energy plots in Motion](gallery/tests/baselines/linked-0.png)](gallery/activity/dashboard.moi)
+[![Linked heart rate and energy plots in Motion](gallery/tests/baselines/range.png)](gallery/activity/dashboard.moi)
 
 ## Install
 
-Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.6.0 predates this release.
+Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
 
 ```sh
-moi add moi-charts@0.4.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@0.5.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
@@ -58,7 +58,56 @@ Use a timeline when the distances between readings matter. The X values below ar
 
 [Motion's dashboard](gallery/activity/dashboard.moi) prepares the two plots when the day, theme or sampling interval changes. **Energy** is the simulated burn rate in kcal per minute. Explore the [compact dashboard](gallery/tests/baselines/activity.png), [narrow view](gallery/tests/baselines/small.png) and [dense readings](gallery/tests/baselines/dense.png).
 
-For custom painters, `(scale/xy-segments samples interpolation)` returns the uninterrupted coordinate lists. `(scale/nearest-index sorted-vector x)` binary searches a nonempty vector of ascending numbers. It trusts the input ordering. The timeline draws all prepared segments. For long streams, pass a bounded time window.
+For custom painters, `(scale/xy-segments samples interpolation)` returns the uninterrupted coordinate lists. `(scale/nearest-index sorted-vector x)` binary searches a nonempty vector of ascending numbers. It trusts the input ordering. The renderer reduces dense observations by horizontal span before interpolating. Use a bounded stream for continuously arriving data.
+
+## Zoom and pan
+
+Import `moi-charts/scale` alongside `moi-charts:charts`. Store the selected timestamp and visible limits separately. Wrap the timeline with `charts/pinchable` from moi 2.7's [native touch system](https://github.com/moi-meta/moi/blob/v2.7.0/docs/ui.md#multi-touch). Give it the actual timeline width, theme and direction so the two anchors exclude the axis margins.
+
+```scheme
+(defn zoom [factor from to] (list :zoom factor from to))
+
+(defview segment [limits time width theme]
+  (let [part (charts/viewport plot (car limits) (cadr limits))]
+    (charts/pinchable part width theme :ltr zoom
+      (charts/timeline :pulse "Heart rate" part time
+        (fn [x] (list :pin x))))))
+
+(defevent move [limits event]
+  (on :zoom [factor from to]
+    => (scale/pinch '(0 60) limits factor from to))
+  (on :pan [delta] => (scale/pan '(0 60) limits delta))
+  (on :reset [] => '(0 60))
+  (else => limits))
+```
+
+- `scale/pinch` places the reading under the previous center at the new center, clamping at the domain edges. Both anchors are fractions from 0 to 1. A factor of 2 halves the visible duration. With factor 1, moving the center pans.
+- `(scale/zoom domain limits factor anchor)` keeps one anchor fixed. `scale/pan` takes an offset in data units. Provide zoom buttons and a keyboard-accessible slider as alternatives to pinch.
+- `charts/viewport` shares observations with the full plot. It restricts keyboard and pointer selection to visible readings. An offscreen selection keeps its time and readout. Windows without observations are read-only. When only one stop remains in a multi-point timeline, the control becomes a button. Keep the change callback pure.
+
+## Guides and independent axes
+
+```scheme
+(def marked
+  (charts/with-guides plot
+    (list (charts/highlight 10 25 "First interval" #x82eafc)
+          (charts/annotation 32 "Signal lost" #x82eafc)
+          (charts/reference-line 120 "Target" #xff858b))))
+```
+
+Use two selected X values in ascending order for the shaded range. Annotations mark X. Reference lines use the left Y scale. The accessible description includes guide names even when the plot is too small to fit all captions. To compare units, wrap a second dataset with `(charts/right-axis power watts-axis format-watts)` before calling `plot`. Reuse the same axis object for every right-side series. The [release probe](tests/probe/main.moi) exercises both scales and the [Motion reducer](gallery/activity/dashboard.moi) links separate panels.
+
+## Streaming and dense data
+
+```scheme
+(def history (scale/stream 256))
+(def newer (scale/append-sample history 100 124))
+(def readings (scale/stream-samples newer))
+```
+
+Each append takes a strictly newer X and a finite reading or `#f` for a gap. It returns a new history and evicts the oldest entry at capacity. Appending takes amortized constant time. Snapshotting and rebuilding a plot cost time proportional to the retained length for one series. Batch arrivals before refreshing large plots. The application owns the timer.
+
+For a custom painter, call `(scale/prepare-trace samples)` once, then `(scale/trace-window trace low high buckets)`. The latter visits the visible interval and at most one neighboring observation per edge, keeping endpoints and extrema in timestamp order. Gaps can increase output size. The timeline caches the most recent geometry. Use `:auto` for dense input because `:all` explicitly requests every visible dot.
 
 ## One selection, two views
 
@@ -172,7 +221,9 @@ Use `(import moi-charts/scale)` for pure host calculations. `scale/series` is th
 
 ## Try Motion
 
-Clone this repository and run the [gallery](gallery/main.moi) with moi 2.6.0. Select a day, open **Run details**, switch between 37 minute samples and 433 five-second samples, or switch between the curve and columns on the distance card, toggle a legend item, change weeks and switch between light and dark. The gallery uses illustrative data and the [Outfit font license](gallery/assets/fonts/outfit-OFL.txt). Only the package code and metadata ship in the ZIP.
+Clone this repository and run the [gallery](gallery/main.moi) with moi 2.7.0. Select a day, open **Run details** and choose a sampling interval. Pinch or use **−** and **+**, then drag the green overview to pan. **Range** starts a selection at the pinned time. Move to a second reading on either chart to shade the interval. **Reset** returns to the full 36 minutes.
+
+**Replay** feeds one simulated five-second reading every quarter second, retaining the latest ten minutes. Scrubbing pauses playback. **Resume** follows the latest value again. See the [narrow range](gallery/tests/baselines/narrow.png) and [rolling window](gallery/tests/baselines/replay.png). The gallery uses illustrative data and the [Outfit font license](gallery/assets/fonts/outfit-OFL.txt). Only package code, documentation and metadata ship in the ZIP.
 
 ```sh
 moi deps gallery
@@ -186,5 +237,16 @@ Use `linux` or `macos` on those hosts. The [phone layout](gallery/tests/baseline
 Run `scheme --libdirs src --script tests/benchmark.ss` inside this repository to measure host CPU and allocation for 7, 10,001 and 100,001 samples. The benchmark also reports 100,000 nearest-time queries for 37, 433 and 100,001 irregular timestamps. On a Windows x64 Xeon E-2176M with Chez 10.4.1 these took 51, 102 and 148 ns per query respectively, with less than one Scheme byte per query on average. These are isolated host lookups. Drawing and presentation are measured separately. From the Windows SDK checkout run `moi test --suite vectors` for the separate release rendering benchmark. The gallery [trend](gallery/tests/baselines/inspect-0.png) and [stack](gallery/tests/baselines/inspect-1.png) baselines replay pointer input and check the visual readout.
 
 From the package root beside an SDK checkout run `scheme --libdirs "src;../moi/scheme" --script tests/check.ss`. On Unix separate the paths with a colon. From the SDK checkout run `moi test --suite package-probe --source ../moi-charts` for a fresh ZIP, input tests and a desktop release launch. Add `--target arm64-v8a` or `--target x86_64` for Android. The gallery's Windows software-renderer baselines use `moi test gallery --screenshots` from the package root with the pinned package.
+
+### Release benchmark
+
+Run `tests/benchmark.ss` with the same library paths as the host tests. On Windows x64, Chez 10.4.1 on an Intel Xeon E-2176M took 5.38 ms to reduce 100,001 readings into 320 buckets, 74 µs to pan across 500 readings and 90 ns per rolling append. These timings exclude painting.
+
+For a streaming measurement copy [tests/stream](tests/stream) into a temporary directory, add this package there, then run `moi build . --target windows --release` and launch the extracted executable. The fixture targets 60 updates per second with 256 retained readings. It records 180 intervals between distinct paint callbacks after warmup. The measurement covers CPU-side paint callbacks. Display presentation can differ.
+
+| Windows x64 release renderer | Median | 95th percentile | Over 25 ms | Scheme bytes per paint |
+| --- | ---: | ---: | ---: | ---: |
+| Direct3D 11 | 16.71 ms | 18.11 ms | 0 | 233,996 |
+| SDL GPU with Direct3D 12 | 16.03 ms | 29.29 ms | 29 | 235,869 |
 
 [MIT license](LICENSE)

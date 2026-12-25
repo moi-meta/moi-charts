@@ -60,3 +60,54 @@
       (let ([x (car p)] [y (cadr p)])
         (expect (cond [(<= x 1) (<= 8 y 22)] [(<= x 47) (<= 22 y 24)]
                       [(<= x 48) (<= 0 y 24)] [else (zero? y)])))) points)))
+
+(test "Moving windows stay bounded and preserve the anchor"
+  (expect (zoom '(0 600) '(0 600) 2 1/3) => '(100 400))
+  (expect (pinch '(0 600) '(100 400) 2 1/2 1/3) => '(200 350))
+  (expect (pan '(0 600) '(100 400) 800) => '(300 600))
+  (expect (pan '(0 600) '(100 400) -800) => '(0 300))
+  (expect (zoom '(0 600) '(100 400) .2 0) => '(0 600))
+  (expect-raises error? (zoom '(0 60) '(0 40) 0 0))
+  (expect-raises error? (pinch '(0 60) '(0 100) 2 0 1))
+  (expect-raises error? (pan '(0 60) '(5 10) +nan.0)))
+
+(test "Streaming evicts the oldest samples and leaves snapshots untouched"
+  (define history (append-sample (stream 3) 0 1))
+  (define recent (fold-left (lambda (h x) (append-sample h x (and (odd? x) x))) history (cdr (iota 100))))
+  (define snapshot (stream-samples recent))
+  (expect snapshot => '((97 97) (98 #f) (99 99)))
+  (set-car! (car snapshot) 0)
+  (expect (caar (stream-samples recent)) => 97)
+  (expect (stream-samples history) => '((0 1)))
+  (expect-raises error? (append-sample recent 99 0))
+  (expect-raises error? (append-sample recent 120 +inf.0))
+  (expect-raises error? (stream 0)))
+
+(test "Screen buckets retain extrema and gaps even when the timestamps cluster"
+  (define raw (map (lambda (x) (list x (case x [(135) 999] [(136) -888] [(140 141) #f] [else 5]))) (iota 10001)))
+  (define indexed (prepare-trace raw))
+  (define small (trace-window indexed 0 10000 20))
+  (expect (< (length small) 89))
+  (expect (and (member '(135 999) small) (member '(136 -888) small) (member '(140 #f) small) #t))
+  (expect (caar small) => 0)
+  (expect (car (last-pair small)) => '(10000 5))
+  (expect (trace-window indexed 134.5 136.5 50) => '((134 5) (135 999) (136 -888) (137 5)))
+  (expect (length (xy-segments small 'linear)) => 2)
+  (expect-raises error? (trace-window indexed 0 1 0))
+  (expect-raises error? (prepare-trace '((2 1) (2 #f)))))
+
+(test "Long sequences of fractional pinches keep timestamps bounded"
+  (define full '(1700000000000 1700000036000))
+  (let loop ([i 0] [window full])
+    (expect (<= (car full) (car window)))
+    (expect (< (car window) (cadr window)))
+    (expect (<= (cadr window) (cadr full)))
+    (when (< i 2000)
+      (loop (+ 1 i) (pinch full window (if (odd? i) 1.02 .981) .38 .39)))))
+
+(test "A gap crossing a narrow window cannot become a continuous line"
+  (define scan (prepare-trace '((0 8) (4 #f) (10 9) (20 3))))
+  (expect (trace-window scan 5 7 1) => '((4 #f) (10 9)))
+  (expect (trace-window scan 11 19 1) => '((10 9) (20 3)))
+  (expect (trace-window scan 20 21 1) => '((20 3)))
+  (expect-raises error? (trace-window scan 2 2 1)))

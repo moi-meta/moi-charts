@@ -1,6 +1,7 @@
 (import
   moi
   moi/view
+  moi/theme
   moi/layout
   moi/canvas
   moi/test/screen
@@ -137,6 +138,53 @@
   (expect-raises error? (charts/stacked-bars :s "Stack" '("A") groups 0 pick))
   (expect-raises error? (trend 5)))
 
+
+(def second (charts/axis 0 40 4 number->string))
+(def compare
+  (charts/with-guides
+    (charts/viewport
+      (charts/plot (list pulse (charts/right-axis walk second (fn [x] (format "~a W" x))))
+        elapsed elapsed :auto palette) 4 90)
+    (list (charts/annotation 5 "Lap" #xffffff)
+          (charts/reference-line 45 "Goal" #xffb442)
+          (charts/highlight 0 12 "Start" #xffffff))))
+(defview detail [x]
+  (charts/timeline :reading "Pace" compare x (fn [v] (list :pin v))))
+(test "Viewport keeps raw readouts but bounds slider interaction"
+  (expect (charts/readout compare 100) => '(100 ("Run" 72) ("Walk" 40)))
+  (expect-raises error? (charts/viewport compare -1 50))
+  (expect-raises error? (charts/viewport compare 100 50))
+  (expect-raises error? (charts/with-guides data (list :bad)))
+  (expect-raises error? (charts/highlight 10 5 "Invalid" 0))
+  (def t (screen/mount (detail 5) 360 200))
+  (screen/send! t '(down 56 70 0))
+  (expect (screen/send! t '(up 340 70 .1)) => '(pin 80))
+  (expect (screen/send! t '(key end)) => '(pin 80))
+  (screen/render! t (detail 80) 360 200)
+  (expect (screen/send! t '(key home)) => '(pin 5))
+  (expect (view/node-description (screen/node t :reading))
+    => "80, Run  —   ·   Walk  25 W, Lap, Goal, Start"))
+
+(test "Native pinch keeps both axes out of the anchor area and leaves the slider usable"
+  (defn enable [direction]
+    (charts/pinchable compare 360 theme/night direction
+      (fn [k a b] (list :zoom k a b)) (detail 5)))
+  (defn stretch [direction]
+    (let [t (screen/mount (enable direction) 360 200)]
+      (screen/send! t '(contact-down 1 60 100 .1))
+      (screen/send! t '(contact-down 2 140 100 .11))
+      (let [message (screen/send! t '(contact-move 2 220 100 .2))]
+        (expect (not (screen/send! t '(contact-up 1 60 100 .3))))
+        (expect (not (screen/send! t '(contact-up 2 220 100 .4))))
+        (expect (screen/send! t '(key end)) => '(pin 80))
+        message)))
+  (def a (stretch :ltr))
+  (def b (stretch :rtl))
+  (expect (= 2 (cadr a)))
+  (expect (< 0 (caddr a) (cadddr a) 1/2))
+  (expect (< (abs (- 1 (+ (caddr a) (caddr b)))) .00001))
+  (expect-raises error? (charts/pinchable data 0 theme/night :ltr list (detail 5))))
+
 (defevent update [index event]
   (on :pick [i]
     => i)
@@ -152,7 +200,7 @@
         (charts/line minutes (layout/bounds 244 559 100 48) #xffffff 1)))
     (view/at 8 8 344 180 (trend i))
     (view/at 8 194 344 180 (stack i))
-    (view/at 8 378 250 174 (readings 5))
+    (view/at 8 378 250 174 (detail 5))
     (view/at 260 378 92 174 (charts/gauge :goal "Minutes" (list-ref minutes i) 60))))
 
 (moi/log-line "PASS package probe")
