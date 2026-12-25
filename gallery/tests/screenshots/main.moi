@@ -11,6 +11,23 @@
 (test "Desktop" (render "activity" initial 1120 794 1))
 (test "Portrait" (render "phone" initial 390 1140 2))
 (test "Light" (render "light" (reduce initial '(mode)) 820 794 1))
+(test "Columns" (render "columns" (reduce initial '(plot #t)) 360 1140 2))
+
+(test "The distance switch retains the selected day in both modes"
+  (let* [box (layout/bounds 0 0 360 720)
+      page (fn [s] (dashboard s box box))
+      monday (reduce initial '(pick 0))
+      t (screen/mount (page monday) 360 720)
+      switch (screen/tap! t :bars .1)
+      bars (reduce monday switch)]
+    (expect switch => '(plot #t))
+    (screen/render! t (page bars) 360 720)
+    (expect (view/node-description (screen/node t :distance-chart)) => "Mon, 2.68 km")
+    (screen/advance! t .05)
+    (screen/render! t (page (reduce bars (screen/tap! t :curve .2))) 360 720)
+    (screen/advance! t .3)
+    (expect (not (view/animating? t)))
+    (expect (view/node-value (screen/node t :distance-chart)) => 0)))
 
 (test "Choosing a day updates both charts and the gauge, then reversing a filter interrupts the bars"
   (def box (layout/bounds 0 0 1120 794))

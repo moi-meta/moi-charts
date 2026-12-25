@@ -2,6 +2,7 @@
   (export initial reduce dashboard light?)
   (import
     moi/view
+    moi/motion
     moi/layout
     moi/canvas
     moi-charts:charts)
@@ -19,7 +20,7 @@
                      ((14 21 16 32 25 36 38) (17 28 10 16 15 38 12) (10 15 19 30 18 22 32))
                      ((35 16 24 38 12 24 42) (12 18 25 22 20 16 32) (15 12 24 12 16 20 22))))
   (def names '("Walk" "Ride" "Run"))
-  (defstruct State {.week 1 .day 3 .light #f .visible '(0 1 2)})
+  (defstruct State {.week 1 .day 3 .light #f .visible '(0 1 2) .columns #f})
   (def initial (State-new {}))
   (defn light? [s] s.light)
   (defevent reduce [s event]
@@ -29,6 +30,8 @@
       => (State-update s {.week (modulo (+ s.week d) 3)}))
     (on :mode []
       => (State-update s {.light (not s.light)}))
+    (on :plot [columns]
+      => (State-update s {.columns columns}))
     (on :layer [i]
       => (let [next (if (memv i s.visible) (remv i s.visible) (cons i s.visible))]
            (if (null? next) s (State-update s {.visible next}))))
@@ -110,6 +113,30 @@
         (at start 5 44 44 (arrow s -1))
         (at (- (+ start span) 44) 5 44 44 (arrow s 1))
         (at (- w 44) 5 44 44 (mode s)))))
+  (defview plot-option [s bars]
+    (let [active (eq? bars s.columns) color (if (eq? bars s.columns) (surface s) (muted s))]
+      (view/paint-local [tree node w h]
+        (view/disabled active
+          (view/checkbox (if bars :bars :curve)
+            (if bars "Distance as columns" "Distance as a curve") active (list :plot bars)))
+        (unless active (cue tree node w h s))
+        (if bars
+          (begin
+            (rect 14 22 4 8 2 color)
+            (rect 20 14 4 16 2 color)
+            (rect 26 18 4 12 2 color))
+          (begin
+            (glyph 16 23 -.96 10 2.4 color)
+            (glyph 22 22 .7 9 2.4 color)
+            (glyph 28 20 -.98 11 2.4 color))))))
+  (defview plot-switch [s]
+    (view/stack :switch :start :start
+      (view/paint-local [tree node w h]
+        (view/animate :position (if s.columns 44 0) (motion/tween .18 :ease-out) (view/spacer :pill))
+        (canvas/with ([opacity .12]) (rect 0 4 88 36 18 (muted s)))
+        (rect (+ 3 (view/animated node :position)) 7 38 30 15 (mint s)))
+      (at 0 0 44 44 (plot-option s #f))
+      (at 44 0 44 44 (plot-option s #t))))
   (defview distance [s w h]
     (let* [n (apply + (vector-ref distances s.week)) text (km n) size (if (< w 380) 32 38)
         previous (apply + (vector-ref distances (max 0 (- s.week 1))))
@@ -126,8 +153,10 @@
               (word (- width 57) 32 13 (format "~a~a%" (if (< delta 0) "" "+") delta) bold color .5)
               (when (> width 420)
                 (word (- width 102) 32 13 "vs last week" regular (muted s) 1)))))
+        (at (- w 112) 52 88 44 (plot-switch s))
         (at 10 100 (- w 20) (- h 117)
-          (charts/trend :distance-chart "Distance in kilometres" days (vector-ref distances s.week)
+          ((if s.columns charts/columns charts/trend)
+            :distance-chart "Distance in kilometres" days (vector-ref distances s.week)
             s.day pick (colors s (mint s) (fn [x] (string-append (km x) " km"))))))))
   (defview goal [s w h]
     (let [v (sample s steps)]
