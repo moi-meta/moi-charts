@@ -43,6 +43,11 @@
     .beats #f
     .rates #f
     .overview #f
+    .report #f
+    .primary '("Calories" 0)
+    .secondary '("Calories" 0)
+    .primary-hidden '()
+    .secondary-hidden '()
   })
   (defn light? [s] s.light)
   (defn playing? [s] s.playing)
@@ -60,6 +65,16 @@
   (defn reset-run [s]
     (State-update s {.mark #f .playing #f .beats #f .rates #f .end #f .limits '(0 2160)}))
   (defevent handle [s event]
+    (on :report [i]
+      => (State-update s {.report i .playing #f .primary '("Calories" 0) .secondary '("Calories" 0)
+           .primary-hidden '() .secondary-hidden '()}))
+    (on :observe [key name i]
+      => (if (eq? key :primary) (State-update s {.primary (list name i)})
+           (State-update s {.secondary (list name i)})))
+    (on :toggle-group [key name]
+      => (if (eq? key :primary)
+           (State-update s {.primary-hidden (switch-name s.primary-hidden name)})
+           (State-update s {.secondary-hidden (switch-name s.secondary-hidden name)})))
     (on :details [open?]
       => (State-update (reset-run s) {.expanded open?}))
     (on :density [dense]
@@ -429,6 +444,128 @@
               (at 0 (- top 58) w 44 (tools s w phone))
               (at 0 top w card (measurement s #t w card))
               (at 0 (+ top card gap) w card (measurement s #f w card))))))))
+  ;; The same declarative controls drive all five reports. Each plot keeps
+  ;; its own series identity, hidden entries and selection in the model.
+  (def topics '("Nutrition" "Fitness" "Pace" "Recovery" "Zones"))
+  (def headings '("Daily fuel" "Fitness profile" "Run performance" "Sleep & recovery" "Heart rate zones"))
+  (def highlights '("2,160 kcal" "88 / 100" "11.8 km/h" "7 h 42 min" "36 minutes"))
+  (def notes '("45% of energy from carbs" "Stamina is your strongest area"
+    "Highest speed in the final interval" "Average sleep this week" "14 minutes in the aerobic zone"))
+  (defn page-name [s] (list-ref headings s.report))
+  (defn switch-name [names name]
+    (if (member name names) (remove name names) (cons name names)))
+  (defn display-number [v] (if (integer? v) (number->string (exact v)) (format "~,1f" v)))
+  (defn accent-set [s] (list (mint s) (blue s) (coral s) (lime s) (if s.light #x7950be #xc6a4ff)))
+  (defview report-chart [s key heading series]
+    (let* [first (eq? key :primary) point (if first s.primary s.secondary)
+        hidden (if first s.primary-hidden s.secondary-hidden)
+        base (colors s (mint s) display-number)]
+      (apply charts/chart key
+        (charts/title heading)
+        (charts/chart-theme base)
+        (charts/animate :spring)
+        (charts/legend :bottom hidden (fn [name] (list :toggle-group key name)))
+        (charts/selection (car point) (cadr point) (fn [name i] (list :observe key name i)))
+        series)))
+  (defview report-left [s]
+    (case s.report
+      [(0)
+        (report-chart s :primary "Energy by nutrient"
+          (list (charts/doughnut "Calories" '(972 648 540))
+            (charts/labels '("Carbs" "Fat" "Protein"))
+            (charts/slice-colors (accent-set s)) (charts/y-axis :left (charts/unit "kcal"))))]
+      [(1)
+        (report-chart s :primary "Weekly profile"
+          (list (charts/radar "Now" '(88 67 72 76 81 65) (charts/color (mint s)))
+            (charts/radar "Last" '(74 64 58 79 60 59) (charts/color (blue s)))
+            (charts/y-axis :left (charts/axis 0 100 4 number->string))
+            (charts/labels '("Stamina" "Speed" "Power" "Balance" "Agility" "Mobility"))))]
+      [(2)
+        (report-chart s :primary "Heart rate by speed"
+          (list (charts/scatter-series "Warmup" '((5.5 98) (5.9 107) (6.2 104) (6.5 115) (7 122) (7.4 116)))
+            (charts/scatter-series "Run" '((7.5 122) (8.3 133) (8.8 144) (8.8 135)
+                (9.3 152) (9.7 147) (10.4 152) (10.6 162) (11.8 175)) (charts/color (coral s)))
+            (charts/x-axis (charts/axis 5 12 4 (fn [x] (format "~a km/h" (display-number x)))))
+            (charts/y-axis :left (charts/unit "bpm"))))]
+      [(3)
+        (report-chart s :primary "Sleep and recovery"
+          (list (charts/labels days)
+            (charts/bar-series "Sleep" '(7.2 8.5 6.4 7.8 7.3 8.7 8.0) (charts/color (blue s)))
+            (charts/line-series "Score" '(77 86 55 74 68 93 88)
+              (charts/axis-side :right) (charts/curve :monotone) (charts/color (lime s)))
+            (charts/y-axis :left (charts/axis 0 10 5 display-number) (charts/unit "h"))
+            (charts/y-axis :right (charts/axis 0 100 4 display-number))
+            (charts/tooltip :shared)))]
+      [else
+        (report-chart s :primary "Zone distribution"
+          (list (charts/polar-area "Time" '(4 7 14 8 3)) (charts/y-axis :left (charts/unit "min"))
+            (charts/labels '("Easy" "Base" "Aerobic" "Tempo" "Peak"))
+            (charts/slice-colors (list (blue s) (mint s) (lime s) (if s.light #xb2491d #xf19650) (coral s)))))]))
+  (defview report-right [s]
+    (case s.report
+      [(0)
+        (report-chart s :secondary "Meal breakdown"
+          (list (charts/pie "Calories" '(510 720 630 300)) (charts/y-axis :left (charts/unit "kcal"))
+            (charts/labels '("Morning" "Lunch" "Dinner" "Snacks"))
+            (charts/slice-colors (list (blue s) (lime s) (coral s) (mint s)))))]
+      [(1)
+        (report-chart s :secondary "Change since last week"
+          (list (charts/orientation :horizontal)
+            (charts/labels '("Stamina" "Speed" "Power" "Balance" "Agility" "Mobility"))
+            (charts/bar-series "Change" '(14 3 14 -3 21 6) (charts/color (blue s)))
+            (charts/y-axis :left (charts/unit "pts"))))]
+      [(2)
+        (report-chart s :secondary "Effort by minute × load"
+          (list (charts/x-axis (charts/time-scale :minute))
+            (charts/y-axis :left (charts/unit "bpm"))
+            (charts/bubble-series "Intervals" '((2 105 5) (6 124 8) (11 132 10) (15 157 14)
+                (20 139 8) (24 151 12) (29 168 17) (34 175 19)) (charts/color (blue s)))))]
+      [(3)
+        (report-chart s :secondary "Sleep against goal"
+          (list (charts/labels days) (charts/y-axis :left (charts/unit "min"))
+            (charts/bar-series "Current" '(-48 30 -96 -12 -42 42 0))
+            (charts/bar-series "Previous" '(-60 42 -35 15 -52 28 -12) (charts/color (coral s)))))]
+      [else
+        (report-chart s :secondary "Time in zone"
+          (list (charts/orientation :horizontal) (charts/y-axis :left (charts/unit "min"))
+            (charts/labels '("Easy" "Base" "Aerobic" "Tempo" "Peak"))
+            (charts/bar-series "Today" '(4 7 14 8 3))
+            (charts/bar-series "Target" '(5 8 12 8 3) (charts/color (blue s)))))]))
+  (defview report-tabs [s w wide]
+    (apply view/stack :topics :start :start
+      (map (fn [label i]
+          (let* [second (and (not wide) (>= i 3)) count (if wide 5 (if second 2 3))
+              dx (/ (+ w 6) count) x (* (if second (- i 3) i) dx)]
+            (at x (if second 50 0) (- dx 6) 44
+              (action s label label (list :report i) (= i s.report)))))
+        topics (iota 5))))
+  (defview reports [s w wide gap]
+    (let* [band (if wide 44 94) y (+ 94 band) top (+ y (if wide 116 102))
+        width (if wide (* .5 (- w gap)) w) height (if wide 434 374)
+        second (if wide top (+ top height gap))
+        headline (list-ref highlights s.report) note (list-ref notes s.report)]
+      (view/on-back '(report #f)
+        (view/scroll-view :reports
+          (view/size w (+ second height 20)
+            (view/stack (page-name s) :start :start
+              (at 0 14 64 44 (action s :back "Back" '(report #f) #f))
+              (at 74 14 (- w 128) 44
+                (view/paint-local [tree node width height] (view/label :topic (page-name s))
+                  (word (* .5 width) 22 (if wide 26 18)
+                    (canvas/fit-text (page-name s) (if wide 26 18) bold width) bold (ink s) .5)))
+              (at (- w 44) 14 44 44 (mode s))
+              (at 0 74 w band (report-tabs s w wide))
+              (at 0 y w (if wide 100 88)
+                (view/paint-local [tree node width height]
+                  (view/label :stat (string-append headline ", " note))
+                  (rect 0 0 width height 21 (surface s))
+                  (rect 15 18 4 (- height 36) 2 (lime s))
+                  (word 32 (if wide 48 32) (if wide 35 26) headline bold (lime s) 0)
+                  (word (if wide (- width 24) 32) (if wide 50 62) (if wide 18 14)
+                    (canvas/fit-text note (if wide 18 14) regular (- width 42))
+                    regular (ink s) (if wide 1 0))))
+              (at 0 top width height (report-left s))
+              (at (if wide (+ width gap) 0) second width height (report-right s))))))))
   (defview dashboard [s viewport safe]
     (let* [width (layout/width safe) height (layout/height safe)
         wide (and (>= width 820) (<= (system/text-scale) 1.15)) margin (if wide 32 14)
@@ -446,7 +583,8 @@
         (art :page (fn [sw sh] (rect 0 0 sw sh 0 (page s))))
         (at (+ (layout/x safe) left) (layout/y safe) w height
           (view/themed (chart-theme s)
-            (if s.expanded
+            (if s.report (reports s w wide gap)
+              (if s.expanded
               (details s w height gap)
               (view/scroll-view :scroll
                 (view/size w content
@@ -456,7 +594,9 @@
                     (at (if wide split 0) (if wide y bottom)
                       side (if wide a 246) (goal s side (if wide a 246)))
                     (at 0 training-top col b (training s col b))
-                    (at (if wide (- w 408) 0) (if wide 24 (- stats 58)) (if wide 141 w) 44
+                    (at (if wide (- w 532) 0) (if wide 24 (- stats 58)) (if wide 116 (- (* .5 w) 4)) 44
+                      (action s :explore "Insights" '(report 0) #t))
+                    (at (if wide (- w 408) (+ (* .5 w) 4)) (if wide 24 (- stats 58)) (if wide 141 (- (* .5 w) 4)) 44
                       (action s :expand "Run details  ↗" '(details #t) #f))
                     (at (if wide split 0) stats side card (measurement s #t side card))
-                    (at (if wide split 0) (+ stats card gap) side card (measurement s #f side card))))))))))))
+                    (at (if wide split 0) (+ stats card gap) side card (measurement s #f side card)))))))))))))

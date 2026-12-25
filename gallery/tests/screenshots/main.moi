@@ -157,3 +157,26 @@
   (expect (not (playing? done)))
   (expect (interval done) => '(1560 2160))
   (render "replay" next 390 800 1))
+
+(test "Insights cards navigate, inspect and toggle independently"
+  (def box (layout/bounds 0 0 1120 794))
+  (defn page [s] (dashboard s box box))
+  (def t (screen/mount (page initial) 1120 794))
+  (def nutrition (reduce initial (screen/tap! t :explore .1)))
+  (screen/render! t (page nutrition) 1120 794)
+  (expect (screen/role t :primary) => :slider)
+  (expect (view/node-description (screen/node t :primary)) => "Carbs  972 kcal")
+  (let [hide (screen/tap! t "Carbs" .3)]
+    (expect hide => '(toggle-group primary "Carbs"))
+    (screen/render! t (page (reduce nutrition hide)) 1120 794))
+  (expect (view/node-description (screen/node t :primary)) => "Fat  648 kcal")
+  (expect (view/node-description (screen/node t :secondary)) => "Morning  510 kcal")
+  (expect (screen/tap! t "Fitness" .5) => '(report 1))
+  (expect (screen/tap! t :back .6) => '(report #f)))
+
+(test "Every report fits desktop and narrow phone layouts"
+  (for-each (fn [id name]
+      (let [report (reduce initial (list :report id))]
+        (render name report 1120 794 1)
+        (render (string-append name "-phone") (reduce report '(mode)) 320 1100 1)))
+    (iota 5) '("nutrition" "fitness" "pace" "recovery" "zones")))

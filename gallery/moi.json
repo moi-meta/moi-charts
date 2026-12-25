@@ -1,14 +1,14 @@
 {
   "name": "Motion",
   "id": "org.moi.charts.motion",
-  "version": "0.5.0",
-  "versionCode": 5,
+  "version": "0.6.0",
+  "versionCode": 6,
   "executable": "Motion",
   "dependencies": {
     "moi-charts": {
-      "source": "https://github.com/moi-meta/moi-charts/releases/download/v0.5.0/moi-charts-0.5.0.zip",
-      "sha256": "ddc146df8c2da99333d641dbfd0368630f67564e9a7f34d50d93d8979efa4521",
-      "version": "0.5.0",
+      "source": "https://github.com/moi-meta/moi-charts/releases/download/v0.6.0/moi-charts-0.6.0.zip",
+      "sha256": "32ded647a2ba8ad8dc48d947f097c8f1bbc298b39783f36d2f5eb48125a25904",
+      "version": "0.6.0",
       "constraints": {
         "sdk": {
           "min": "2.7.0",
