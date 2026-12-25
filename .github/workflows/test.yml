@@ -1,0 +1,79 @@
+name: Release probe
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            machine: tarm64osx
+          - os: macos-15-intel
+            machine: ta6osx
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: package
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: moi-meta/moi
+          ref: 48ba27ccc869ba99be8682463bf482e1cfb54586 # moi 2.4.0
+          path: sdk
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.moi/sdk
+          key: probe-v1-${{ matrix.os }}-${{ hashFiles('sdk/tools/packages.json', 'sdk/tools/cli/host.c') }}
+      - name: Prepare desktop tools
+        working-directory: sdk
+        run: |
+          command -v ninja || brew install ninja
+          ./moi setup --target macos
+          ./moi prepare --host-only
+          for dev in "$(xcode-select -p)" /Applications/Xcode_*.app/Contents/Developer; do
+            if DEVELOPER_DIR="$dev" xcrun -sdk macosx metal --version; then
+              echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+      - name: Build a release from the package ZIP and run it
+        working-directory: sdk
+        run: ./moi test --suite package-probe --source ../package
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: package
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: moi-meta/moi
+          ref: 48ba27ccc869ba99be8682463bf482e1cfb54586
+          path: sdk
+          persist-credentials: false
+      - name: Install desktop dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config curl unzip \
+            zlib1g-dev liblz4-dev libpango1.0-dev libatk-bridge2.0-dev libmediainfo-dev libgdk-pixbuf-2.0-dev libsoup-3.0-dev glib-networking libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev \
+            libdecor-0-dev libdrm-dev libgbm-dev libegl-dev libgl-dev libasound2-dev libpulse-dev glslc \
+            fonts-dejavu-core fonts-noto-color-emoji libgl1-mesa-dri mesa-vulkan-drivers weston xvfb xauth xdotool at-spi2-core libatspi2.0-dev dbus-x11
+      - name: Run a release probe on X11
+        working-directory: sdk
+        run: |
+          ./moi setup --target linux
+          ./moi prepare --host-only
+          dbus-run-session -- xvfb-run -a ./moi test --suite package-probe --source ../package

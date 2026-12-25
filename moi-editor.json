@@ -17,11 +17,27 @@
           }
         },
         "since": "0.1.0-preview.1"
+      },
+      "trace-points": {
+        "summary": "Fit a signed series to unit coordinates. Smooth sparse data without overshoot and keep local extremes in dense data.",
+        "returns": "Ordered (x height) pairs in the unit square. Flat series have height one half.",
+        "example": "(@ '(-4 8 3) 1)",
+        "parameters": {
+          "values": {
+            "type": "list",
+            "description": "Finite signed samples in chronological order."
+          },
+          "selected": {
+            "type": "integer or #f",
+            "description": "Preserve this zero-based sample during reduction, or pass #f for no selection."
+          }
+        },
+        "since": "0.1.0"
       }
     },
     "moi-charts": {
       "bars": {
-        "summary": "Paint nonnegative samples as bars inside layout bounds. Animate progress from 0 to 1.",
+        "summary": "Draw rounded bars from zero to the largest nonnegative sample, scaled by progress.",
         "returns": "Draws into the current canvas.",
         "example": "(@ samples area #x22aa99 progress)",
         "parameters": {
@@ -77,13 +93,13 @@
             "progress"
           ]
         ],
-        "summary": "Draw a compact line chart. Progress animates the sample heights from 0 to 1.",
+        "summary": "Draw a compact, smoothed line over the sample range. Flat series stay centered. Dense traces retain local extremes.",
         "returns": "Draws into the current canvas.",
         "example": "(@ samples area #x22aa99 progress)",
         "parameters": {
           "values": {
             "type": "list",
-            "description": "Finite nonnegative samples in display order."
+            "description": "Finite signed samples in chronological order."
           },
           "area": {
             "type": "region",
@@ -99,6 +115,276 @@
           }
         },
         "since": "0.1.0-preview.1"
+      },
+      "area": {
+        "summary": "Draw a smooth signed sparkline with a translucent gradient underneath. A singleton draws a dot.",
+        "returns": "Draws into the current canvas.",
+        "example": "(@ '(-4 2 0 7 6) panel #x78f397 1)",
+        "parameters": {
+          "values": {
+            "type": "list",
+            "description": "Finite signed samples in chronological order."
+          },
+          "rect": {
+            "type": "bounds",
+            "description": "Logical canvas bounds."
+          },
+          "color": {
+            "type": "color",
+            "description": "RGB integer, for example #x94f8aa."
+          },
+          "progress": {
+            "type": "real",
+            "description": "Finite animation fraction clamped to 0 through 1."
+          },
+          "surface": {
+            "type": "color or #f",
+            "description": "Background RGB for a smooth vertex gradient over a solid surface.",
+            "default": "#f for transparent fade"
+          }
+        },
+        "since": "0.1.0",
+        "signatures": [
+          [
+            "values",
+            "rect",
+            "color",
+            "progress"
+          ],
+          [
+            "values",
+            "rect",
+            "color",
+            "progress",
+            "surface"
+          ]
+        ]
+      },
+      "palette": {
+        "summary": "Customize the chart palette and number formatting without changing the enclosing theme.",
+        "returns": "A palette for trend, stacked-bars and gauge.",
+        "example": "(@ #x151622 #xffffff #xa7adc0 #xc6fa55 (fn [n] (format \"~a km\" n)))",
+        "signatures": [
+          [
+            "surface",
+            "ink",
+            "muted",
+            "accent",
+            "formatter"
+          ],
+          [
+            "surface",
+            "ink",
+            "muted",
+            "accent",
+            "formatter",
+            "font"
+          ]
+        ],
+        "parameters": {
+          "surface": {
+            "type": "color",
+            "description": "RGB of the surface underneath this view and the text on accent labels."
+          },
+          "ink": {
+            "type": "color",
+            "description": "Primary text RGB."
+          },
+          "muted": {
+            "type": "color",
+            "description": "Axis text, grids and track RGB."
+          },
+          "accent": {
+            "type": "color",
+            "description": "Line, gauge and tooltip RGB with strong surface contrast."
+          },
+          "formatter": {
+            "type": "procedure",
+            "description": "Maps a sample, stack total or goal amount to a nonempty display string."
+          },
+          "font": {
+            "type": "string or #f",
+            "description": "Asset path for labels or #f for the frame font.",
+            "default": "#f"
+          }
+        },
+        "since": "0.1.0"
+      },
+      "trend": {
+        "summary": "Inspect an auto-scaled smooth area chart by touch, drag, arrow keys, Home or End. The cursor follows a real sample.",
+        "returns": "A view with a slider for two or more points. Empty and single series are read-only.",
+        "example": "(@ :rate \"Rate\" '(\"Mon\" \"Tue\" \"Wed\") '(4 -1 8) 1 (fn [i] (list :pick i)))",
+        "signatures": [
+          [
+            "key",
+            "name",
+            "labels",
+            "values",
+            "selected",
+            "change"
+          ],
+          [
+            "key",
+            "name",
+            "labels",
+            "values",
+            "selected",
+            "change",
+            "style"
+          ]
+        ],
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Stable view key, unique among siblings."
+          },
+          "name": {
+            "type": "string",
+            "description": "Nonempty accessible chart or series name."
+          },
+          "labels": {
+            "type": "list",
+            "description": "One nonempty string per sample in display order."
+          },
+          "values": {
+            "type": "list",
+            "description": "Finite signed samples in chronological order."
+          },
+          "selected": {
+            "type": "integer",
+            "description": "Zero-based sample index. Use 0 for an empty chart."
+          },
+          "change": {
+            "type": "procedure",
+            "description": "Accepts one exact index and returns the selection event. Update your model on receipt."
+          },
+          "style": {
+            "type": "palette",
+            "description": "Colors, number formatter and font from palette.",
+            "default": "dark surface and lime accent"
+          }
+        },
+        "since": "0.1.0"
+      },
+      "layer": {
+        "summary": "Define a series of nonnegative contributions to a stacked bar chart.",
+        "returns": "One layer with a name, color and snapshot of the samples.",
+        "example": "(@ \"Walk\" #x64dfff '(5 4 8))",
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Nonempty accessible chart or series name."
+          },
+          "color": {
+            "type": "color",
+            "description": "RGB integer, for example #x94f8aa."
+          },
+          "values": {
+            "type": "list",
+            "description": "Finite nonnegative amounts in display order."
+          }
+        },
+        "since": "0.1.0"
+      },
+      "stacked-bars": {
+        "summary": "Compare stacked contributions on a shared zero baseline. Select a column to read its total and accessible breakdown.",
+        "returns": "A controlled chart view with the same input behavior as trend.",
+        "example": "(@ :time \"Minutes\" '(\"Mon\" \"Tue\") (list (%layer \"Run\" #xff9478 '(8 2))) 0 (fn [i] (list :pick i)))",
+        "signatures": [
+          [
+            "key",
+            "name",
+            "labels",
+            "layers",
+            "selected",
+            "change"
+          ],
+          [
+            "key",
+            "name",
+            "labels",
+            "layers",
+            "selected",
+            "change",
+            "style"
+          ]
+        ],
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Stable view key, unique among siblings."
+          },
+          "name": {
+            "type": "string",
+            "description": "Nonempty accessible chart or series name."
+          },
+          "labels": {
+            "type": "list",
+            "description": "One nonempty string per sample in display order."
+          },
+          "layers": {
+            "type": "list",
+            "description": "One or more layers of equal length, bottom first."
+          },
+          "selected": {
+            "type": "integer",
+            "description": "Zero-based sample index. Use 0 for an empty chart."
+          },
+          "change": {
+            "type": "procedure",
+            "description": "Accepts one exact index and returns the selection event. Update your model on receipt."
+          },
+          "style": {
+            "type": "palette",
+            "description": "Colors, number formatter and font from palette.",
+            "default": "dark surface and lime accent"
+          }
+        },
+        "since": "0.1.0"
+      },
+      "gauge": {
+        "summary": "Animate progress around a semicircle. The arc respects reduced motion and retains the actual amount above goal.",
+        "returns": "A read-only progress view with amount and goal in its accessible description.",
+        "example": "(@ :walk \"Steps\" 8100 10000)",
+        "signatures": [
+          [
+            "key",
+            "name",
+            "value",
+            "goal"
+          ],
+          [
+            "key",
+            "name",
+            "value",
+            "goal",
+            "style"
+          ]
+        ],
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Stable view key, unique among siblings."
+          },
+          "name": {
+            "type": "string",
+            "description": "Nonempty accessible chart or series name."
+          },
+          "value": {
+            "type": "real",
+            "description": "Current nonnegative finite amount. The arc saturates at the goal."
+          },
+          "goal": {
+            "type": "real",
+            "description": "Finite, strictly positive target."
+          },
+          "style": {
+            "type": "palette",
+            "description": "Colors, number formatter and font from palette.",
+            "default": "dark surface and lime accent"
+          }
+        },
+        "since": "0.1.0"
       }
     }
   }

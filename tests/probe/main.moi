@@ -1,0 +1,75 @@
+(import
+  moi
+  moi/view
+  moi/layout
+  moi/canvas
+  moi/test/screen
+  (open moi/test)
+  moi-charts:charts)
+
+(def days '("Mon" "Tue" "Wed" "Thu" "Fri"))
+(def minutes '(30 0 42 13 54))
+(def groups (list (charts/layer "Run" #x82eafc minutes)
+    (charts/layer "Walk" #xbdff73 '(5 0 8 14 12))))
+(defn pick [i] (list :pick i))
+(defview trend [index]
+  (charts/trend :trend "Change" days '(-4 2 0 3 2) index pick))
+(defview stack [index]
+  (charts/stacked-bars :time "Minutes" days groups index pick))
+
+(test "Charts are controlled sliders including pointer capture and RTL"
+  (for-each
+    (fn [build]
+      (let [t (screen/mount (build 0) 300 180)]
+        (screen/send! t '(key tab))
+        (expect (screen/send! t '(key right)) => '(pick 1))
+        (expect (screen/send! t '(key end)) => '(pick 4))
+        (screen/send! t '(down 16 70 0))
+        (expect (screen/send! t '(move 150 70 .1)) => '(pick 2))
+        (expect (screen/send! t '(up 360 70 .2)) => '(pick 4))
+        (screen/render! t (view/direction :rtl (build 2)) 300 180)
+        (screen/send! t '(down 16 70 .3))
+        (expect (screen/send! t '(up 16 70 .4)) => '(pick 4))
+        (expect (screen/send! t '(key right)) => '(pick 1))))
+    (list trend stack)))
+
+(test "Readouts include totals, layer values and accessible progress"
+  (let [t (screen/mount (stack 2) 300 180)]
+    (expect (screen/role t :time) => :slider)
+    (expect (view/node-description (screen/node t :time)) => "Wed, 50, Run 42, Walk 8"))
+  (let [t (screen/mount (charts/gauge :goal "Minutes" 0 60) 300 180)]
+    (screen/render! t (charts/gauge :goal "Minutes" 45 60) 300 180)
+    (screen/advance! t .12)
+    (expect (< 0 (view/animated (screen/node t :goal) :completion) .75))
+    (view/set-reduced-motion! t #t)
+    (screen/render! t (charts/gauge :goal "Minutes" 90 60) 300 180)
+    (expect (= 1 (view/animated (screen/node t :goal) :completion)))
+    (expect (view/node-description (screen/node t :goal)) => "90 / 60")))
+
+(test "Read-only short series and rejected invalid input"
+  (expect (screen/role (screen/mount (charts/trend :plot "Empty" '() '() 0 pick) 90 40) :plot) => :label)
+  (expect (screen/role (screen/mount (charts/trend :plot "One" '("Jan") '(1) 0 pick) 200 160) :plot) => :label)
+  (expect-raises error? (charts/layer "Run" 0 '(1 -1)))
+  (expect-raises error? (charts/gauge :g "Goal" 4 0))
+  (expect-raises error? (charts/stacked-bars :s "Stack" '("A") groups 0 pick))
+  (expect-raises error? (trend 5)))
+
+(defevent update [index event]
+  (on :pick [i]
+    => i)
+  (else => index))
+
+(defview report [i]
+  (view/stack :dashboard :start :start
+    (view/canvas :surface (fn [tree node]
+        (canvas/rectangle (view/node-bounds node) #x1a1d29)
+        (charts/area minutes (layout/bounds 8 559 100 48) #x93ffac 1)
+        (charts/sparkline minutes (layout/bounds 126 559 100 48) #xff9999 1)
+        (charts/bars minutes (layout/bounds 244 559 100 48) #x8888ff 1)
+        (charts/line minutes (layout/bounds 244 559 100 48) #xffffff 1)))
+    (view/at 8 8 344 180 (trend i))
+    (view/at 8 194 344 180 (stack i))
+    (view/at 8 378 344 174 (charts/gauge :goal "Minutes" (list-ref minutes i) 60))))
+
+(moi/log-line "PASS package probe")
+(view/run 2 update report)
