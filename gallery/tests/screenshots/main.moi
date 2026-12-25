@@ -8,10 +8,12 @@
 (defn render [name model w h scale]
   (let [box (layout/bounds 0 0 w h)]
     (screen/check-screenshot name (dashboard model box box) w h scale 0 #f 1)))
+(def expanded (reduce initial '(details #t)))
+(def dense (reduce expanded '(density #t)))
 (test "Desktop" (render "activity" initial 1120 794 1))
-(test "Portrait" (render "phone" initial 390 1140 2))
+(test "Portrait" (render "phone" initial 390 1470 2))
 (test "Light" (render "light" (reduce initial '(mode)) 820 794 1))
-(test "Columns" (render "columns" (reduce initial '(plot #t)) 360 1140 2))
+(test "Columns" (render "columns" (reduce initial '(plot #t)) 360 1470 2))
 
 (test "The distance switch retains the selected day in both modes"
   (let* [box (layout/bounds 0 0 360 720)
@@ -75,3 +77,32 @@
   (expect (view/node-value (screen/node t :distance-chart)) => 5)
   (screen/check-replay "inspect" initial reduce page
     '((0 hover 147 275) (.05 hover 506 610) (.1 hover 180 32)) 1120 794 1 #f 1))
+
+(test "Workout time axis and dense portrait"
+  (render "run" expanded 1120 794 1)
+  (render "dense" (reduce dense '(pin 1405)) 375 780 2)
+  (render "small" expanded 320 680 1))
+
+(test "Shared cursor previews either plot and pins a measured time"
+  (def box (layout/bounds 0 0 1120 794))
+  (defn page [s] (dashboard s box box))
+  (def tree (screen/mount (page expanded) 1120 794))
+  (defn index [key] (view/node-value (screen/node tree key)))
+  (expect (index :pulse) => 14)
+  (expect (index :burn) => 14)
+  (screen/send! tree '(hover 820 240))
+  (expect (index :pulse) => 14)
+  (screen/send! tree '(touch-down 820 240 .1))
+  (def picked (screen/send! tree '(up 820 240 .2)))
+  (expect picked => '(pin 1620))
+  (def pinned (reduce expanded picked))
+  (screen/render! tree (page pinned) 1120 794)
+  (expect (index :burn) => 27)
+  (def interval (screen/tap! tree :seconds .4))
+  (expect interval => '(density #t))
+  (screen/render! tree (page (reduce pinned interval)) 1120 794)
+  (expect (index :pulse) => 324)
+  (expect (index :burn) => 324)
+  (expect (screen/tap! tree :back .6) => '(details #f))
+  (screen/check-replay "linked" expanded reduce page
+    '((0 hover 820 240) (.05 hover 324 563) (.1 hover 480 48)) 1120 794 1 #f 1))

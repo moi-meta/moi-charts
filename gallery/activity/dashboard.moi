@@ -2,6 +2,8 @@
   (export initial reduce dashboard light?)
   (import
     moi/view
+    moi/theme
+    moi/system
     moi/motion
     moi/layout
     moi/canvas
@@ -20,10 +22,27 @@
                      ((14 21 16 32 25 36 38) (17 28 10 16 15 38 12) (10 15 19 30 18 22 32))
                      ((35 16 24 38 12 24 42) (12 18 25 22 20 16 32) (15 12 24 12 16 20 22))))
   (def names '("Walk" "Ride" "Run"))
-  (defstruct State {.week 1 .day 3 .light #f .visible '(0 1 2) .columns #f .detail #f})
-  (def initial (State-new {}))
+  (defstruct State {
+    .week 1
+    .day 3
+    .light #f
+    .visible '(0 1 2)
+    .columns #f
+    .detail #f
+    .expanded #f
+    .dense #f
+    .time 840
+    .pulse #f
+    .energy #f
+  })
   (defn light? [s] s.light)
-  (defevent reduce [s event]
+  (defevent handle [s event]
+    (on :details [open?]
+      => (State-update s {.expanded open?}))
+    (on :density [dense]
+      => (State-update s {.dense dense .time (if dense s.time (* 60 (div (+ s.time 30) 60)))}))
+    (on :pin [seconds]
+      => (State-update s {.time seconds}))
     (on :pick [i]
       => (State-update s {.day i .detail #f}))
     (on :inspect [i detail]
@@ -42,15 +61,16 @@
   (defn page [s] (if s.light #xf2f5f8 #x10121c))
   (defn surface [s] (if s.light #xffffff #x1a1d2a))
   (defn ink [s] (if s.light #x161b29 #xf6f7fc))
-  (defn muted [s] (if s.light #x536179 #xa6aabe))
+  (defn muted [s] (if s.light #x536179 #xc4cada))
   (defn lime [s] (if s.light #x307028 #xd6fc49))
   (defn mint [s] (if s.light #x078059 #x83f6a4))
   (defn coral [s] (if s.light #xd43959 #xff7880))
   (defn blue [s] (if s.light #x3669d9 #x81afff))
   (def regular "fonts/Outfit_400Regular.ttf")
   (def bold "fonts/Outfit_600SemiBold.ttf")
+  (def family (theme/font-family regular "fonts/Outfit_500Medium.ttf" bold #f))
   (defn colors [s accent show]
-    (charts/palette (surface s) (ink s) (muted s) accent show regular))
+    (charts/palette (surface s) (ink s) (muted s) accent show family))
   (defn sample [s table] (list-ref (vector-ref table s.week) s.day))
   (defn km [n] (format "~a.~2,'0d" (div n 100) (mod n 100)))
   (defn mins [n] (format "~a min" n))
@@ -180,7 +200,7 @@
         (let [x (- (* .5 w) (if (< w 114) 36 43)) y (* .5 h)]
           (disk x y 5 (hue s i))
           (unless on (disk x y 3 (surface s)))
-          (word (+ x 10) y (if (< w 114) 12 14)
+          (word (+ x 10) y (if (< w 114) 13 14)
             (if on (format "~a  ~am" label amount) label) regular
             (if on (ink s) (muted s)) 0)
           (unless on (rect (+ x 8) y 36 1 0 (muted s)))))))
@@ -205,52 +225,108 @@
         (at 12 (- h 55) third 44 (legend s 0))
         (at (+ 12 third) (- h 55) third 44 (legend s 1))
         (at (+ 12 third third) (- h 55) third 44 (legend s 2)))))
-  (defview measurement [s heart height]
-    (let* [title (if heart "Heart rate" "Energy") unit (if heart "bpm" "kcal")
-        accent (if heart (coral s) (blue s))
+  ;; Both time resolutions sample the same simulated 36-minute run.
+  ;; The plotted energy is a rate, so it may rise and fall with effort.
+  (defn hill [m center width]
+    (let [x (/ (- m center) width)] (exp (- (* x x)))))
+  (defn ramp [x] (max 0 (min 1 x)))
+  (defn effort [m seed]
+    (+ .21 (* .45 (ramp (/ m 5))) (* -.38 (ramp (/ (- m 31) 5)))
+      (* .22 (hill m 10 2.4)) (* -.21 (hill m 16 1.8)) (* .26 (hill m 21 2.2))
+      (* .17 (hill m 29 1.7)) (* .043 (sin (+ seed (* 1.43 m)))) (* .017 (sin (* 7.7 m)))))
+  (defn reading [t seed heart]
+    (let* [m (/ t 60.0) power (effort m seed)
+        bpm (+ 84 (* 90 power) (* 3 (sin (* m 3.1))) (sin (* m 19)))
+        energy (+ 1.9 (* 10.2 power) (* 1.25 (sin (+ (* .82 m) .4)))
+          (* .43 (sin (* 2.51 m))) (* .22 (sin (* 14.1 m))))]
+      (list t (if heart (exact (round bpm)) (/ (exact (round (* 10 energy))) 10)))))
+  (defn stamp [x]
+    (let [t (exact (round x))]
+      (if (= (mod t 60) 0)
+        (format "07:~2,'0d" (div t 60))
+        (format "07:~2,'0d:~2,'0d" (div t 60) (mod t 60)))))
+  (defn burn [value]
+    (format "~a.~a" (div (* value 10) 10) (mod (* value 10) 10)))
+  (defn session [s heart]
+    (let* [accent (if heart (coral s) (blue s))
         seed (+ (* 7 s.week) s.day)
-        amount (if heart (+ 102 (mod (* seed 13) 37)) (div (sample s steps) 17))
-        points (map (fn [i]
-            (if heart (+ 2 (* 3 (sin (+ (* i .75) seed))) (* 1.8 (cos (* i .29))) (if (= (mod (+ i seed) 11) 4) 6 0))
-              (+ (* .5 i) (* 3 (sin (+ seed (* .6 i)))) (* 1.2 (cos (* i 1.7)))))) (iota 34))]
-      (view/stack (if heart :heart :energy) :start :start
-        (backdrop s)
-        (view/paint-local [tree node w h] (view/size #f height (view/label :stat (format "~a, ~a ~a" title amount unit)))
-          (let* [compact (< w 278) pad (if compact 17 24)
-              size (if compact 26 32) value (number->string amount)
-              y (if compact 60 (* h .63))]
-            (word pad (if compact 26 (* h .31)) (if compact 15 17) title bold (ink s) 0)
-            (word pad y size value bold (ink s) 0)
-            (word (+ pad 6 (layout/width (canvas/measure-text size value bold))) (+ y 3)
-              (if compact 12 14) unit regular (muted s) 0)
-            (charts/area points
-              (if compact (layout/bounds pad 87 (- w (* 2 pad)) (- h 103))
-                (layout/bounds (* w .47) (* h .25) (- (* w .53) 21) (* h .54))) accent 1 (surface s)))))))
+        interval (if s.dense 5 60)
+        times (iota (+ 1 (div 2160 interval)))
+        points (map (fn [i] (reading (* i interval) seed heart)) times)
+        curve (charts/dataset (if heart "Heart rate" "Energy") accent points
+          (if s.dense :linear :monotone))
+        values (if heart (charts/axis 80 185 3 number->string) (charts/axis 0 15 3 burn))
+        style (colors s accent (if heart
+            (fn [x] (format "~a bpm" x)) (fn [x] (string-append (burn x) " kcal/min"))))]
+      (charts/plot (list curve) (charts/axis 0 2160 6 stamp) values :auto style)))
+  (defn prepare [s]
+    (State-update s {.pulse (session s #t) .energy (session s #f)}))
+  (def initial (prepare (State-new {})))
+  (defn reduce [s event]
+    (let [next (handle s event)]
+      (if (and (= s.day next.day) (= s.week next.week)
+          (eq? s.dense next.dense) (eq? s.light next.light))
+        next (prepare next))))
+  (defn pin [x] (list :pin x))
+  (defview measurement [s heart w h]
+    (view/stack (if heart :heart :energy) :start :start
+      (backdrop s)
+      (at 9 6 (- w 18) (- h 12)
+        (if heart
+          (charts/timeline :pulse "Heart rate" s.pulse s.time pin (list :burn))
+          (charts/timeline :burn "Energy burn" s.energy s.time pin (list :pulse))))))
+  (defview action [s key title message active]
+    (view/paint-local [tree node w h] (view/button key title message)
+      (let [background (if active (lime s) (surface s))]
+        (rect 0 0 w h 15 background)
+        (cue tree node w h s)
+        (word (* .5 w) (* .5 h) 15 title bold (if (eq? (view/interaction tree node) :focus) (ink s) (if active (surface s) (ink s))) .5))))
+  (defview details [s w height gap]
+    (let* [phone (< w 660) top (if phone 146 112)
+        card (max (if phone 220 252) (* 184 (system/text-scale)) (* .5 (- height top gap 20)))
+        content (+ top (* 2 card) gap 18)
+        mode-x (if phone 0 (- w 250)) mode-y (if phone 88 30) bw (if phone (* .5 (- w 8)) 121)]
+      (view/on-back '(details #f)
+        (view/scroll-view :detail-scroll
+          (view/size w content
+            (view/stack :run :start :start
+              (at 0 (if phone 19 30) (if phone 75 110) 44 (action s :back "Back" '(details #f) #f))
+              (at (if phone 90 132) (if phone 9 18) (if phone (- w 91) (- w 390)) 70
+                (art :name (fn [width h]
+                    (word 0 19 (if phone 23 29) "Morning run" bold (ink s) 0)
+                    (word 0 49 15 (format "~a · 36 min" (date s)) regular (muted s) 0))))
+              (at mode-x mode-y bw 44 (action s :minute "Every minute" '(density #f) (not s.dense)))
+              (at (+ mode-x bw 8) mode-y bw 44 (action s :seconds "Every 5 sec" '(density #t) s.dense))
+              (at 0 top w card (measurement s #t w card))
+              (at 0 (+ top card gap) w card (measurement s #f w card))))))))
   (defview dashboard [s viewport safe]
     (let* [width (layout/width safe) height (layout/height safe)
-        wide (>= width 760) margin (if wide 32 14)
+        wide (and (>= width 820) (<= (system/text-scale) 1.15)) margin (if wide 32 14)
         w (max 282 (min (if wide 1200 480) (- width (* 2 margin))))
         gap (if wide 18 14) col (if wide (* .575 (- w gap)) w)
         side (if wide (- w gap col) w) split (+ col gap)
         y (if wide 94 78) a (if wide 340 288)
         b (if wide 318 300) bottom (+ y a gap) half (* .5 (- b gap))
         training-top (if wide bottom (+ bottom 246 gap))
-        stats (if wide bottom (+ training-top b gap))
-        content (+ stats (if wide b 154) 24)
-        mid (* .5 (- w gap)) left (* .5 (- width w))]
+        stats (if wide bottom (+ training-top b gap 58))
+        card (if wide half (max 200 (* 169 (system/text-scale))))
+        content (+ stats (if wide b (+ card gap card)) 24)
+        left (* .5 (- width w))]
       (view/stack :scene :start :start
         (art :page (fn [sw sh] (rect 0 0 sw sh 0 (page s))))
-        (at (layout/x safe) (layout/y safe) width height
-          (view/scroll-view :scroll
-            (view/size width content
-              (view/stack :layout :start :start
-                (at left (if wide 19 10) w 54 (heading s w))
-                (at left y col a (distance s col a))
-                (at (if wide (+ left split) left) (if wide y bottom)
-                  side (if wide a 246) (goal s side (if wide a 246)))
-                (at left training-top col b (training s col b))
-                (at (if wide (+ left split) left) stats
-                  (if wide side mid) (if wide half 154) (measurement s #t (if wide half 154)))
-                (at (if wide (+ left split) (+ left mid gap))
-                  (if wide (+ stats half gap) stats)
-                  (if wide side mid) (if wide half 154) (measurement s #f (if wide half 154)))))))))))
+        (at (+ (layout/x safe) left) (layout/y safe) w height
+          (view/themed (theme/scale-text (if s.light theme/day theme/night) (system/text-scale))
+            (if s.expanded
+              (details s w height gap)
+              (view/scroll-view :scroll
+                (view/size w content
+                  (view/stack :layout :start :start
+                    (at 0 (if wide 19 10) w 54 (heading s w))
+                    (at 0 y col a (distance s col a))
+                    (at (if wide split 0) (if wide y bottom)
+                      side (if wide a 246) (goal s side (if wide a 246)))
+                    (at 0 training-top col b (training s col b))
+                    (at (if wide (- w 408) 0) (if wide 24 (- stats 58)) (if wide 141 w) 44
+                      (action s :expand "Run details  ↗" '(details #t) #f))
+                    (at (if wide split 0) stats side card (measurement s #t side card))
+                    (at (if wide split 0) (+ stats card gap) side card (measurement s #f side card))))))))))))
