@@ -211,7 +211,7 @@
         "since": "0.1.0"
       },
       "trend": {
-        "summary": "Inspect an auto-scaled smooth area chart by touch, drag, arrow keys, Home or End. The cursor follows a real sample.",
+        "summary": "Inspect an auto-scaled smooth area chart by touch, drag, arrow keys, Home or End. The cursor follows a real sample. Hover or touch to preview the closest sample.",
         "returns": "A view with a slider for two or more points. Empty and single series are read-only.",
         "example": "(@ :rate \"Rate\" '(\"Mon\" \"Tue\" \"Wed\") '(4 -1 8) 1 (fn [i] (list :pick i)))",
         "signatures": [
@@ -260,7 +260,7 @@
           },
           "style": {
             "type": "palette",
-            "description": "Colors, number formatter and font from palette.",
+            "description": "A palette, optionally decorated with inspection for preview text and taps.",
             "default": "dark surface and lime accent"
           }
         },
@@ -287,7 +287,7 @@
         "since": "0.1.0"
       },
       "stacked-bars": {
-        "summary": "Compare stacked contributions on a shared zero baseline. Select a column to read its total and accessible breakdown.",
+        "summary": "Compare stacked contributions on a shared zero baseline. Select a column to read its total and accessible breakdown. Hover or touch a segment to inspect its layer.",
         "returns": "A controlled chart view with the same input behavior as trend.",
         "example": "(@ :time \"Minutes\" '(\"Mon\" \"Tue\") (list (%layer \"Run\" #xff9478 '(8 2))) 0 (fn [i] (list :pick i)))",
         "signatures": [
@@ -336,14 +336,14 @@
           },
           "style": {
             "type": "palette",
-            "description": "Colors, number formatter and font from palette.",
+            "description": "A palette, optionally decorated with inspection for preview text and taps.",
             "default": "dark surface and lime accent"
           }
         },
         "since": "0.1.0"
       },
       "gauge": {
-        "summary": "Animate progress around a semicircle. The arc respects reduced motion and retains the actual amount above goal.",
+        "summary": "Animate progress around a semicircle. The arc respects reduced motion and retains the actual amount above goal. Hover or hold the arc to read the amount and target.",
         "returns": "A read-only progress view with amount and goal in its accessible description.",
         "example": "(@ :walk \"Steps\" 8100 10000)",
         "signatures": [
@@ -387,7 +387,7 @@
         "since": "0.1.0"
       },
       "columns": {
-        "summary": "Compare nonnegative amounts from zero as rounded columns. Drag, tap or step with the keyboard to select a sample.",
+        "summary": "Compare nonnegative amounts from zero as rounded columns. Drag, tap or step with the keyboard to select a sample. Hover or touch to preview the closest sample.",
         "returns": "A view with a slider for two or more points. Empty and single series are read-only.",
         "example": "(@ :steps \"Steps\" '(\"Mon\" \"Tue\" \"Wed\") '(3410 7280 5490) 1 (fn [i] (list :pick i)))",
         "signatures": [
@@ -436,11 +436,31 @@
           },
           "style": {
             "type": "palette",
-            "description": "Colors, number formatter and font from palette.",
+            "description": "A palette, optionally decorated with inspection for preview text and taps.",
             "default": "dark surface and lime accent"
           }
         },
         "since": "0.2.0"
+      },
+      "inspection": {
+        "summary": "Customize the preview label and single-tap event for trend, columns and stacked bars. Each callback receives the zero-based index, label, layer name or #f and raw value. A stack gap reports the total. Drags and keyboard input still use change.",
+        "returns": "A new palette. Pass #f for either callback to keep the default.",
+        "example": "(@ style (fn [i day part value] (format \"~a · ~a\" day value)) #f)",
+        "parameters": {
+          "style": {
+            "type": "palette",
+            "description": "The base palette, including font and number formatting."
+          },
+          "tooltip": {
+            "type": "procedure or #f",
+            "description": "Return a short nonempty string for the hovered or touched sample. Keep the formatter pure."
+          },
+          "activate": {
+            "type": "procedure or #f",
+            "description": "Return an event or #f for a tap on a multi-sample chart. This replaces the ordinary change event for taps."
+          }
+        },
+        "since": "0.3.0"
       }
     }
   }

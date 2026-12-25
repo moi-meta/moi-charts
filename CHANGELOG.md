@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Preview the nearest sample with a pointer or touch, inspect stacked segments during transitions and see the amount behind a gauge. The selected value remains accessible during preview.
+- Customize tooltip text and tap events with `inspection`. Motion links the selected day across views and names the tapped training segment.
+- Use moi 2.5.0 or later for native connected strokes, smoothed fills and adaptive arcs. Existing view calls still work. Upgrade with `moi update moi-charts --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json`.
+
 ## 0.2.0
 
 The interactive chart update moves to the 0.2 line. The signed 0.1.0 release and all preview pins remain available.

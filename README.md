@@ -1,6 +1,6 @@
 # moi-charts
 
-**0.2.0** for [moi 2.4](https://github.com/moi-meta/moi/releases/tag/v2.4.0) · [API reference](https://moi-meta.github.io/moi/v2.4.0/#moi-charts@0.2.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.2.0) · [Release notes](CHANGELOG.md)
+**0.3.0** for [moi 2.5](https://github.com/moi-meta/moi/releases/tag/v2.5.0) · [API reference](https://moi-meta.github.io/moi/v2.5.0/#moi-charts@0.3.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.3.0) · [Release notes](CHANGELOG.md)
 
 Scrub a line to explore a week, compare stacked activity totals and follow a daily goal. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
@@ -8,10 +8,10 @@ Scrub a line to explore a week, compare stacked activity totals and follow a dai
 
 ## Install
 
-Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.4.0 predates this release.
+Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.5.0 predates this release.
 
 ```sh
-moi add moi-charts@0.2.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@0.3.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or 0.1.0 project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
@@ -64,6 +64,27 @@ Each layer contains one finite, nonnegative amount per label. List layers from b
 
 Keep a layer's position and replace its amounts with zeros to animate it away. Up to 64 segments animate together, including interrupted updates. Larger tables switch immediately. A legend can use ordinary checkboxes. [Motion](gallery/activity/dashboard.moi) shows the whole interaction.
 
+## Inspect a point or segment
+
+Move the mouse over the plot or hold a finger down. The crosshair and tooltip follow the nearest sample along the horizontal axis without changing the model. A colored stack segment shows its own amount. The space between segments shows the total. A gauge previews the current amount and goal when you point at the ring.
+
+```scheme
+(defn preview [i day part amount]
+  (format "~a · ~a · ~a min" day (or part "Total") amount))
+
+(defn select [i day part amount]
+  (list :inspect i part amount))
+
+(def style
+  (charts/inspection
+    (charts/palette #x1a1d29 #xffffff #xa8adbd #xc6fa55 number->string)
+    preview select))
+```
+
+Pass `style` as the last argument to `charts/stacked-bars`, `charts/columns` or `charts/trend`. The two callbacks receive the zero-based index, label, layer name (or `#f`) and raw numeric amount. Use distinct layer names. Keep the preview function pure and return a nonempty string. The second callback returns an application event or `#f`. It replaces the regular change callback on clicks and taps, so update your selected index in your reducer. Either callback may be `#f` for the default behavior.
+
+Horizontal drags and keyboard steps continue through the index callback. A vertical swipe can scroll the parent without committing a tap. The selected sample remains the accessible value while previewing. A stack announces the total and all its layer values. On touch release or pointer exit, the tooltip returns to the selected value.
+
 ## Color and units
 
 ```scheme
@@ -89,6 +110,7 @@ Import `moi-charts:charts` for the views and drawing procedures.
 | `(charts/layer name color values)` | Name one series, assign its RGB color and snapshot its amounts. |
 | `(charts/gauge key name value goal [style])` | Animated progress from zero to a positive target. The arc stops at 100% and the readout keeps the actual amount. |
 | `(charts/palette surface ink muted accent formatter [font])` | Customize one chart or share a palette. |
+| `(charts/inspection style tooltip activate)` | Customize preview labels and click or tap handling on a multi-sample chart. |
 
 For all three interactive charts, `selected` is a zero-based index. Use 0 for an empty list. Empty and single-point charts are read-only. Multiple points expose a slider. The selection follows horizontal drags, keyboard steps, Home and End. Right-to-left layouts reverse the plot and input directions together. Vertical swipes still scroll the enclosing page. Callbacks return an app event. Avoid launching an expensive operation on every index change.
 
@@ -108,7 +130,7 @@ Use `(import moi-charts/scale)` for pure host calculations. `scale/series` is th
 
 ## Try Motion
 
-Clone this repository and run the [gallery](gallery/main.moi) with moi 2.4.0. Select a day, switch between the curve and columns on the distance card, toggle a legend item, change weeks and switch between light and dark. The gallery uses illustrative data and the [Outfit font license](gallery/assets/fonts/outfit-OFL.txt). Only the package code and metadata ship in the ZIP.
+Clone this repository and run the [gallery](gallery/main.moi) with moi 2.5.0. Select a day, switch between the curve and columns on the distance card, toggle a legend item, change weeks and switch between light and dark. The gallery uses illustrative data and the [Outfit font license](gallery/assets/fonts/outfit-OFL.txt). Only the package code and metadata ship in the ZIP.
 
 ```sh
 moi deps gallery
@@ -118,6 +140,8 @@ moi run gallery --target windows
 Use `linux` or `macos` on those hosts. The [phone layout](gallery/tests/baselines/phone.png) stacks the charts vertically. See also the [light theme](gallery/tests/baselines/light.png).
 
 ## Verify a change
+
+Run `scheme --libdirs src --script tests/benchmark.ss` inside this repository to measure host CPU and allocation for 7, 10,001 and 100,001 samples. From the Windows SDK checkout run `moi test --suite vectors` for the separate release rendering benchmark. The gallery [trend](gallery/tests/baselines/inspect-0.png) and [stack](gallery/tests/baselines/inspect-1.png) baselines replay pointer input and check the visual readout.
 
 From the package root beside an SDK checkout run `scheme --libdirs "src;../moi/scheme" --script tests/check.ss`. On Unix separate the paths with a colon. From the SDK checkout run `moi test --suite package-probe --source ../moi-charts` for a fresh ZIP, input tests and a desktop release launch. Add `--target arm64-v8a` or `--target x86_64` for Android. The gallery's Windows software-renderer baselines use `moi test gallery --screenshots` from the package root with the pinned package.
 

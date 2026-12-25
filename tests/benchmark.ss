@@ -1,0 +1,22 @@
+;; Host CPU and Scheme allocation only. For renderer cost, run moi's vectors suite.
+(import (chezscheme) (moi-charts scale))
+(define (report n iterations)
+  (define samples (map (lambda (i) (sin (* .13 i))) (iota n)))
+  (define (sample i) (trace-points samples (mod i n)))
+  (define (run)
+    (let ([start (current-time 'time-monotonic)] [bytes (sstats-bytes (statistics))] [peak 0])
+      (do ([i 0 (+ i 1)]) ((= i iterations))
+        (let ([size (length (sample i))])
+          (when (> size 181) (error 'trace "unbounded point count" size))
+          (set! peak (max peak size))))
+      (let ([dt (time-difference (current-time 'time-monotonic) start)])
+        (printf "~a samples, ~a traces, <=~a points, ~a us/trace, ~a Scheme bytes/trace\n"
+          n iterations peak
+          (quotient (+ (* 1000000000 (time-second dt)) (time-nanosecond dt)) (* 1000 iterations))
+          (quotient (- (sstats-bytes (statistics)) bytes) iterations)))))
+  (sample 0)
+  (collect)
+  (run))
+(report 7 200)
+(report 10001 100)
+(report 100001 20)

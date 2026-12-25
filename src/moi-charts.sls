@@ -1,6 +1,6 @@
 (library (moi-charts)
   (export bars line sparkline series area
-          trend columns layer stacked-bars gauge palette)
+          trend columns layer stacked-bars gauge palette inspection)
   (import (chezscheme) (moi-charts scale)
           (prefix (moi canvas) canvas/) (prefix (moi layout) layout/)
           (prefix (moi view) view/) (prefix (moi motion) motion/))
@@ -15,18 +15,14 @@
     (when (and (> w 0) (> h 0))
       (canvas/rounded-rect (bounds x y w h) (min radius (* .5 w) (* .5 h)) paint)))
   (define (dot x y r paint) (tile (- x r) (- y r) (+ r r) (+ r r) r paint))
-  (define (stroke x y u v width paint)
-    (let* ([dx (- u x)] [dy (- v y)] [length (sqrt (+ (* dx dx) (* dy dy)))] [r (* .5 width)])
-      (when (> length 0)
-        (canvas/with ([translate x y] [rotate (atan dy dx)])
-          (tile (- r) (- r) (+ length width) width r paint)))))
+  ;; Keep the public line painter usable for arbitrarily long sequences.
+  ;; Share the last point when a trace exceeds the native batch limit.
   (define (path points width paint)
-    (when (pair? points)
-      (let loop ([a (car points)] [tail (cdr points)])
-        (unless (null? tail)
-          (let ([b (car tail)])
-            (stroke (car a) (cadr a) (car b) (cadr b) width paint)
-            (loop b (cdr tail)))))))
+    (let loop ([xs points] [count 0] [out '()])
+      (cond [(null? xs) (when (> count 1) (canvas/polyline (reverse out) width paint))]
+            [(= count 512) (canvas/polyline (reverse out) width paint)
+                           (loop xs 1 (list (car out)))]
+            [else (loop (cdr xs) (+ count 1) (cons (car xs) out))])))
   (define (rise p)
     (unless (and (real? p) (finite? p)) (error 'charts "expected finite progress"))
     (clamp p 0 1))
@@ -92,7 +88,7 @@
 
   ;; A palette does not change the surrounding view theme. The app supplies
   ;; a matching surface and its own formatter for units and localization.
-  (define-record-type colors (fields surface ink muted accent formatter font))
+  (define-record-type colors (fields surface ink muted accent formatter font tooltip activate))
   (define palette
     (case-lambda
       [(surface ink muted accent formatter) (palette surface ink muted accent formatter #f)]
@@ -100,7 +96,7 @@
        (unless (and (for-all color? (list surface ink muted accent))
                     (procedure? formatter) (or (not font) (text? font)))
          (error 'palette "expected RGB colors, formatter and optional font asset"))
-       (make-colors surface ink muted accent formatter font)]))
+       (make-colors surface ink muted accent formatter font #f #f)]))
   (define (plain v) (number->string (if (integer? v) (exact v) (inexact v))))
   (define night (palette #x1a1d29 #xf8f9ff #xa8adbd #xc6fa55 plain))
   (define (formatted style v)
@@ -140,48 +136,87 @@
                  (= count (length labels)) (for-all text? labels)
                  (fixnum? selected) (<= 0 selected (max 0 (- count 1))) (procedure? change))
       (error who "expected name, matching labels, valid index, change callback and palette")))
-  (define (inspector key name labels selected change style value description draw)
+  ;; The palette may supply application formatting and tap behavior. Keep the
+  ;; temporary cursor out of the model, including during animated reflow.
+  (define (inspection style tooltip activate)
+    (unless (and (colors? style) (or (not tooltip) (procedure? tooltip))
+                 (or (not activate) (procedure? activate)))
+      (error 'inspection "expected palette, tooltip and activation callbacks or #f"))
+    (make-colors (colors-surface style) (colors-ink style) (colors-muted style)
+                 (colors-accent style) (colors-formatter style) (colors-font style)
+                 tooltip activate))
+  (define (tip style index label part value)
+    (let ([custom (colors-tooltip style)])
+      (let ([s (if custom (custom index label part value)
+                   (string-append label "  " (if part (string-append part "  ") "")
+                                  (formatted style value)))])
+        (unless (text? s) (error 'inspection "tooltip must return a nonempty string"))
+        s)))
+  (define (nearest n x-at x)
+    (if (< n 2) 0
+        (let ([left (x-at 0)] [right (x-at (- n 1))])
+          (if (= left right) 0
+              (exact (round (* (- n 1) (clamp (/ (- x left) (- right left)) 0 1))))))))
+  (define (inspector key name labels selected change style value description resolve draw)
     (let* ([n (vector-length labels)] [live? (> n 1)]
            [tag (if (zero? n) "No data" (vector-ref labels selected))]
            [say (if (zero? n) tag (string-append tag ", " description))]
            [control (if live?
                         (view/slider key name selected 0 (- n 1) 1 change)
                         (view/label key (string-append name ", " say)))])
+      (define (scale node w) (point-x w n (eq? (view/node-direction node) 'rtl)))
+      (define (tap node x y)
+        (let* ([box (view/node-bounds node)] [w (layout/width box)] [h (layout/height box)]
+               [x-at (scale node w)] [i (nearest n x-at x)] [activate (colors-activate style)])
+          (if (and activate (>= w 76) (>= h 92))
+              (let-values ([(part amount) (resolve node w h x-at i x y)])
+                (activate i (vector-ref labels i) (and part (band-name part)) amount))
+              (change i))))
       (view/paint-local (tree node w h)
         (view/size #f 192
           (view/animate 'inspection selected (motion/tween .15 'ease-out)
-            (if live?
-                (view/accessible-description say (view/pointer-style 'grab control))
-                control)))
+            (cond [live? (view/on-point tap
+                           (view/track-pointer
+                             (view/accessible-description say (view/pointer-style 'grab control))))]
+                  [(positive? n) (view/track-pointer control)]
+                  [else control])))
         (when (and (> w 0) (> h 0))
           (canvas/with ([clip (view/node-bounds node)])
-            (let* ([active (view/interaction tree node)]
-                   [x-at (point-x w n (eq? (view/node-direction node) 'rtl))]
-                   [index (clamp (view/animated node 'inspection) 0 (max 0 (- n 1)))])
-              (cond
-                [(or (= n 0) (< w 76) (< h 92))
-                 (center style say (* .5 w) (* .5 h) 12 (colors-muted style) 'normal w)]
-                [else
+            (cond
+              [(or (= n 0) (< w 76) (< h 92))
+               (center style say (* .5 w) (* .5 h) 12 (colors-muted style) 'normal w)]
+              [else
+               (let* ([active (view/interaction tree node)] [x-at (scale node w)]
+                      [p (view/local-pointer tree node)]
+                      [i (if p (nearest n x-at (car p)) selected)]
+                      [index (if p i (clamp (view/animated node 'inspection) 0 (- n 1)))])
                  (when (eq? active 'focus)
                    (tile 0 0 w h 14 (colors-accent style))
                    (tile 2 2 (- w 4) (- h 4) 12 (colors-surface style)))
-                 (draw node w h x-at index active)
-                 (axis style labels selected x-at w h)
-                 (cursor-badge style
-                   (if (> n (/ w 38)) (string-append tag "  " value) value)
-                   (x-at selected) w)])))))))
+                 (let-values ([(part amount) (if p (resolve node w h x-at i (car p) (cadr p))
+                                                  (values #f #f))])
+                   (draw node w h x-at index active i p part)
+                   (axis style labels i x-at w h)
+                   (cursor-badge style
+                     (cond [p (tip style i (vector-ref labels i) (and part (band-name part)) amount)]
+                           [(> n (/ w 38)) (string-append tag "  " value)]
+                           [else value])
+                     (x-at i) w)))]))))))
 
-  (define (trend-view key name labels values selected change style)
-    (check-input 'trend name labels (length values) selected change style)
-    (let* ([n (length values)] [data (list->vector labels)]
-           [points (trace-points values (and (> n 0) selected))]
+  (define (trend-view key name labels samples selected change style)
+    (check-input 'trend name labels (length samples) selected change style)
+    (let* ([n (length samples)] [data (list->vector labels)]
+           [points (trace-points samples (and (> n 0) selected))]
            [color (colors-accent style)] [fill (fade color (colors-surface style))]
-           [value (if (zero? n) "" (formatted style (list-ref values selected)))]
-           [ratio (if (< n 2) 1/2 (/ selected (- n 1)))]
-           [level (if (zero? n) 0 (cadr (assoc ratio points)))])
+           [value (if (zero? n) "" (formatted style (list-ref samples selected)))]
+           [raw (list->vector samples)]
+           [low (if (zero? n) 0 (exact (fold-left (lambda (a b) (if (< b a) b a)) (car samples) (cdr samples))))]
+           [high (if (zero? n) 0 (exact (fold-left (lambda (a b) (if (> b a) b a)) (car samples) (cdr samples))))])
       (inspector key name data selected change style value value
-        (lambda (node w h x-at index active)
-          (let* ([height (- h 85)] [x (x-at selected)]
+        (lambda (node w h x-at i x y) (values #f (vector-ref raw i)))
+        (lambda (node w h x-at index active cursor point part)
+          (let* ([height (- h 85)] [x (x-at cursor)]
+                 [level (if (= low high) .5 (/ (- (exact (vector-ref raw cursor)) low) (- high low)))]
                  [y (- h 38 (* level height))] [muted (colors-muted style)]
                  [rtl? (> (x-at 0) (x-at (- n 1)))])
             (when (> n 1)
@@ -194,7 +229,8 @@
                 (do ([i 0 (+ i 1)]) ((= i n))
                   (tile (x-at i) 47 1 height 0 muted))))
             (canvas/with ([opacity .57])
-              (tile (- x .6) 32 1.2 (- h 63) .6 color))
+              (canvas/line x 32 x (- h 31) 1.2 color)
+              (when point (canvas/line 16 y (- w 16) y 1 color)))
             (canvas/with ([opacity (if (eq? active 'idle) .04 .10)])
               (tile (- (x-at index) 8) 34 16 (- h 65) 8 color))
             (canvas/with ([opacity .22])
@@ -224,7 +260,7 @@
                  (for-all (lambda (b) (and (band? b) (= (vector-length (band-samples b)) n))) layers))
       (error 'stacked-bars "expected one or more layers matching the labels"))
     (let* ([totals (map (lambda (i) (apply + (map (lambda (b) (value b i)) layers))) (iota n))]
-           [high (fold-left max 0 totals)]
+           [sums (list->vector totals)] [high (fold-left max 0 totals)]
            [count (* n (length layers))]
            [smooth? (<= count (vector-length channels))]
            [total (if (= n 0) "" (formatted style (list-ref totals selected)))]
@@ -245,32 +281,48 @@
                         (columns (+ i 1)
                           (view/animate (vector-ref channels (+ j i))
                             (ratio (car bs) i) flow el))))))))
+      ;; Walk exactly the same rounded, animated geometry when painting
+      ;; and picking. No retained rectangles or screen-space hit caches.
+      (define (bar-width w)
+        (let ([step (/ (- w 32) (max 1 (- n 1)))])
+          (if single? (min 26 (* .54 step)) (min 17 (* .44 step)))))
+      (define (each-part node w h x-at i visit)
+        (let* ([span (- h 72)] [bottom (- h 32)] [bar (bar-width w)] [left (- (x-at i) (* .5 bar))])
+          (let loop ([bs layers] [j i] [y bottom])
+            (and (pair? bs)
+                 (let* ([b (car bs)]
+                        [level (if smooth? (view/animated node (vector-ref channels j)) (ratio b i))]
+                        [size (* span level)] [top (- y size)]
+                        [height (- size (if (= y bottom) 0 (min (* size .1) 2)))]
+                        [radius (min (* .5 bar) (* .5 height)
+                                     (cond [single? (* .5 bar)] [(null? (cdr bs)) 7] [else 2]))])
+                   (or (and (> height 0) (visit b left top bar height radius))
+                       (loop (cdr bs) (+ j n) top)))))))
+      (define (resolve node w h x-at i x y)
+        (let ([b (and (not single?)
+                      (each-part node w h x-at i
+                        (lambda (b left top bar height r)
+                          (let ([dx (- x (clamp x (+ left r) (- (+ left bar) r)))]
+                                [dy (- y (clamp y (+ top r) (- (+ top height) r)))])
+                            (and (<= (+ (* dx dx) (* dy dy)) (* r r)) b)))))])
+          (values b (if b (value b i) (vector-ref sums i)))))
       (unless (finite? high) (error 'stacked-bars "nonfinite column total"))
       (with-bars
-        (inspector key name (list->vector labels) selected change style total describe
-          (lambda (node w h x-at index active)
-            (let* ([span (- h 72)] [bottom (- h 32)] [step (/ (- w 32) (max 1 (- n 1)))]
-                   [bar (if single? (min 26 (* .54 step)) (min 17 (* .44 step)))]
-                   [guide (colors-muted style)])
+        (inspector key name (list->vector labels) selected change style total describe resolve
+          (lambda (node w h x-at index active cursor point part)
+            (let* ([span (- h 72)] [bar (bar-width w)] [guide (colors-muted style)])
               (do ([i 0 (+ i 1)]) ((= i n))
                 (let* ([x (x-at i)] [left (- x (* .5 bar))]
                        [strength (max 0 (- 1 (abs (- i index))))]
-                       ;; Composite the solid track once. Translucent triangles
-                       ;; can double-blend along a shared edge in software.
                        [track (mix (colors-surface style) guide
                                 (+ .10 (* strength (if (eq? active 'idle) .09 .20))))])
                   (tile left 40 bar span (* .5 bar) track)
-                  (let ([opacity (+ .83 (* .17 strength))])
-                    (let loop ([bs layers] [j i] [y bottom])
-                      (unless (null? bs)
-                        (let* ([b (car bs)]
-                               [level (if smooth? (view/animated node (vector-ref channels j)) (ratio b i))]
-                               [size (* span level)] [top (- y size)]
-                               [gap (if (= y bottom) 0 (min (* size .1) 2))])
-                          (tile left top bar (- size gap)
-                            (cond [single? (* .5 bar)] [(null? (cdr bs)) 7] [else 2])
-                            (mix track (band-color b) opacity))
-                          (loop (cdr bs) (+ j n) top)))))))))))))
+                  (each-part node w h x-at i
+                    (lambda (b left top bar height radius)
+                      (let ([opacity (if (and part (= i cursor) (not (eq? part b)))
+                                         .42 (+ .83 (* .17 strength)))])
+                        (tile left top bar height radius (mix track (band-color b) opacity)))
+                      #f))))))))))
   (define stacked-bars
     (case-lambda
       [(key name labels layers selected change)
@@ -286,22 +338,6 @@
        (stack-view key name labels (list (layer name (colors-accent style) values))
                    selected change style #t)]))
 
-  ;; Draw a semicircular band with a single consistent radius, including
-  ;; the round caps. Short sweeps use an endpoint disk until the band has
-  ;; measurable area in the renderer's single-precision coordinates.
-  (define (arc cx cy radius thickness fraction color)
-    (define r (* .5 thickness))
-    (define end (* pi fraction))
-    (define steps (max 1 (exact (ceiling (* 84 fraction)))))
-    (define (point at distance)
-      (let ([angle (* end (/ at steps))])
-        (list (- cx (* distance (cos angle))) (- cy (* distance (sin angle))))))
-    (define (rim d) (map (lambda (k) (point k d)) (iota (+ 1 steps))))
-    (when (> fraction 0)
-      (when (> (* radius end) .1)
-        (canvas/fill-path (append (rim (+ radius r)) (reverse (rim (- radius r)))) color))
-      (dot (- cx radius) cy r color)
-      (let ([p (point steps radius)]) (dot (car p) (cadr p) r color))))
   (define (goal-view key name value goal style)
     (unless (and (colors? style) (text? name) (real? value) (finite? value) (>= value 0)
                  (real? goal) (finite? goal) (> goal 0))
@@ -312,19 +348,20 @@
       (view/paint-local (tree node w h)
         (view/size #f 192
           (view/animate 'completion p (motion/tween .42 'ease-out)
-            (view/accessible-description caption (view/progress-bar key name p))))
+            (view/track-pointer (view/accessible-description caption (view/progress-bar key name p)))))
         (when (and (>= w 48) (>= h 36))
           (let* ([f (clamp (view/animated node 'completion) 0 1)]
                  [radius (min (* .43 w) (* .78 h))]
                  [weight (* .16 radius)] [cx (* .5 w)] [cy (* .5 (+ h radius))]
                  [percent (format "~a%" (exact (round (* 100 f))))]
-                 [room (* 1.33 radius)])
+                 [room (* 1.33 radius)]
+                 [point (view/local-pointer tree node)]
+                 [hover? (and point (layout/in-arc? cx cy radius pi (* 2 pi) (+ weight 8)
+                                                   (car point) (cadr point)))])
             (canvas/with ([clip (view/node-bounds node)])
-              (let* ([surface (colors-surface style)] [track (mix surface (colors-muted style) .16)]
-                     [fringe (/ .85 (max 1 (canvas/display-scale)))])
-                (arc cx cy radius weight 1 track)
-                (arc cx cy radius (+ weight fringe) f (mix surface accent .38))
-                (arc cx cy radius (- weight fringe) f accent))
+              (canvas/arc cx cy radius pi (* 2 pi) weight
+                (mix (colors-surface style) (colors-muted style) .16))
+              (canvas/arc cx cy radius pi (* pi (+ 1 f)) weight accent)
               (when (> f 0)
                 (dot (- cx (* radius (cos (* pi f)))) (- cy (* radius (sin (* pi f))))
                   (* .33 weight) (colors-surface style)))
@@ -333,9 +370,14 @@
               (when (>= radius 58)
                 (center style name cx (- cy (* .235 radius)) (min 18 (* .135 radius))
                   (colors-ink style) 'medium room))
-              (when (>= radius 95)
-                (center style caption cx (- cy (* .043 radius)) (min 15 (* .109 radius))
-                  (colors-muted style) 'normal room))))))))
+              (cond
+                [(and hover? (>= radius 95))
+                 (canvas/translate 0 (- cy (* .043 radius) 16)
+                   (lambda () (cursor-badge style caption cx w)))]
+                [hover? (cursor-badge style caption cx w)]
+                [(>= radius 95)
+                 (center style caption cx (- cy (* .043 radius)) (min 15 (* .109 radius))
+                   (colors-muted style) 'normal room)])))))))
   (define gauge
     (case-lambda
       [(key name value goal) (goal-view key name value goal night)]

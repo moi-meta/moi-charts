@@ -35,6 +35,51 @@
         (expect (screen/send! t '(key right)) => '(pick 1))))
     (list trend stack columns)))
 
+(defn inspected [index]
+  (charts/stacked-bars :time "Minutes" days groups index pick
+    (charts/inspection (charts/palette #x1a1d29 #xffffff #xa8adbd #xc6fa55 number->string)
+      #f (fn [i label part amount] (list :hit i label part amount)))))
+
+(test "Stack preview is transient and taps resolve animated geometry, gaps and RTL"
+  (def t (screen/mount (inspected 2) 300 180))
+  (defn tap [x y time]
+    (screen/send! t (list :touch-down x y time))
+    (screen/send! t (list :up x y (+ time .03))))
+  (screen/send! t '(hover 16 111))
+  (expect (view/node-value (screen/node t :time)) => 2)
+  (expect (view/local-pointer t (screen/node t :time)) => '(16 111))
+  (expect (tap 16 129 1) => '(hit 0 "Mon" "Run" 30))
+  (expect (tap 284 47 2) => '(hit 4 "Fri" "Walk" 12))
+  (expect (tap 16 48 3) => '(hit 0 "Mon" #f 35))
+  (expect (tap 83 126 4) => '(hit 1 "Tue" #f 0))
+  (screen/send! t '(touch-down 16 125 5))
+  (screen/send! t '(cancel))
+  (expect (not (screen/send! t '(up 16 125 5.1))))
+  (screen/render! t (view/direction :rtl (inspected 2)) 300 180)
+  (expect (tap 16 47 6) => '(hit 4 "Fri" "Walk" 12))
+  (expect (screen/send! t '(key right)) => '(pick 1))
+  (expect-raises error? (charts/inspection #f #f #f)))
+
+(test "During stack animation a tap picks the visible layer, then the new layer"
+  (defn page [v]
+    (charts/stacked-bars :moving "Minutes" '("Mon" "Tue")
+      (list (charts/layer "Run" #xffffff (list v 1))
+            (charts/layer "Walk" #xffff00 (list (- 100 v) 99))) 1 pick
+      (charts/inspection (charts/palette #x1a1d29 #xffffff #xa8adbd #xc6fa55 number->string)
+        #f (fn [i label part amount] (list :part part)))))
+  (def t (screen/mount (page 90) 300 180))
+  (defn tap [time]
+    (screen/send! t (list :touch-down 16 93 time))
+    (screen/send! t (list :up 16 93 (+ time .02))))
+  (screen/render! t (page 10) 300 180)
+  (screen/advance! t .01)
+  (expect (tap 1) => '(part "Run"))
+  (screen/advance! t .4)
+  (expect (tap 2) => '(part "Walk"))
+  (view/set-reduced-motion! t #t)
+  (screen/render! t (page 90) 300 180)
+  (expect (tap 3) => '(part "Run")))
+
 (test "A single series announces each value once and starts at zero"
   (let [t (screen/mount (columns 1) 300 180)]
     (expect (view/node-description (screen/node t :time)) => "Tue, 0")
