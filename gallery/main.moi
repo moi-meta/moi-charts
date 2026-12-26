@@ -1,5 +1,8 @@
 (import
   moi
+  moi/async
+  moi/documents
+  moi-charts/output
   moi/canvas
   moi/view
   (open activity/dashboard))
@@ -7,7 +10,41 @@
 (defevent update [state event]
   (on :start []
     => (canvas/window-size! 1120 794)
+       (documents/selection)
        state)
+  (on :export [key kind]
+    when (not (exporting? state))
+    => (let [data (export-data state key kind)]
+         (if (documents/save! (string-append "Motion." (symbol->string kind)))
+           (moi/with-effects
+             (export-status state (list key kind data) (list key "Saving…"))
+             (moi/every :picker .15))
+           (export-status state #f (list key "Unavailable")))))
+  (on :timer [:picker _]
+    when (pair? (exporting? state))
+    => (let* [job (exporting? state) key (car job) kind (cadr job)
+           data (caddr job) result (documents/selection)]
+         (cond
+           (when (not result) => state)
+           (when (pair? result)
+             => (moi/with-effects
+                  (export-status state key (list key "Saving…"))
+                  (moi/cancel :picker)
+                  (async/perform :save
+                    (fn [progress stopped?]
+                      (let [bytes (case kind
+                              [(png) (output/png data)]
+                              [(svg) (string->utf8 (output/svg data "Outfit, sans-serif"))]
+                              [(csv) (string->utf8 (output/csv data))])]
+                        (and (not (stopped?)) (documents/write-bytes! (car result) bytes))))
+                    30)))
+           (else => (moi/with-effects
+                      (export-status state #f (list key (if (eq? result :cancelled) "Export" "Failed")))
+                      (moi/cancel :picker))))))
+  (on :worker [:save status saved?]
+    when (symbol? (exporting? state))
+    => (export-status state #f
+         (list (exporting? state) (if (and (eq? status :done) saved?) "Saved" "Failed"))))
   (else
     => (let [next (reduce state event)]
          (cond

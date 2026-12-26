@@ -3,6 +3,7 @@
   moi/view
   moi/theme
   moi-charts:charts
+  moi-charts/output
   moi/layout
   moi/test/screen
   (open activity/dashboard))
@@ -12,6 +13,11 @@
     (screen/check-screenshot name (dashboard model box box) w h scale 0 #f 1)))
 (def expanded (reduce initial '(details #t)))
 (def dense (reduce expanded '(density #t)))
+(defn contains-text? [text part]
+  (let [n (string-length part)]
+    (exists (fn [i] (string=? part (substring text i (+ i n))))
+      (iota (max 0 (+ 1 (- (string-length text) n)))))))
+
 (test "Desktop" (render "activity" initial 1120 794 1))
 (test "Portrait" (render "phone" initial 390 1470 2))
 (test "Light" (render "light" (reduce initial '(mode)) 820 794 1))
@@ -205,3 +211,17 @@
             (charts/line-style 3 8 4) (charts/point-shape :diamond 4)
             (charts/gradient #x54edb0 #x1a1d29))))))
   (screen/check-screenshot "rtl-large" plot 320 320 1 0 #f 1))
+
+(test "Export captures both reports and keeps hidden source rows"
+  (def s (reduce initial '(report 5)))
+  (expect (length (export-data s :primary :csv)) => 8)
+  (expect (length (export-data s :secondary :csv)) => 6)
+  (expect (length (export-data (reduce s '(toggle-group primary "Run")) :primary :csv)) => 8)
+  (expect (contains-text? (output/svg (export-data s :secondary :svg)) "Power by effort duration")))
+
+(test "Export benchmark is opt-in"
+  (when (equal? (getenv "MOI_CHART_EXPORT_BENCH") "1")
+    (let [image (export-data (reduce initial '(report 5)) :primary :png)]
+      (do ([i 0 (+ i 1)]) ((= i 3))
+        (let* [start (real-time) bytes (output/png image)]
+          (printf "PNG 960x540 ~a ms ~a output bytes~n" (- (real-time) start) (bytevector-length bytes)))))))

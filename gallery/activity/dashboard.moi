@@ -1,6 +1,7 @@
 (library (activity dashboard)
   (export initial reduce dashboard light? playing?
-    interval selection selected-time)
+    interval selection selected-time export-data exporting?
+    export-status)
   (import
     moi/view
     moi/theme
@@ -48,6 +49,8 @@
     .secondary '("Calories" 0)
     .primary-hidden '()
     .secondary-hidden '()
+    .export-job #f
+    .notice #f
   })
   (defn light? [s] s.light)
   (defn playing? [s] s.playing)
@@ -66,7 +69,7 @@
     (State-update s {.mark #f .playing #f .beats #f .rates #f .end #f .limits '(0 2160)}))
   (defevent handle [s event]
     (on :report [i]
-      => (State-update s {.report i .playing #f .primary '("Calories" 0) .secondary '("Calories" 0)
+      => (State-update s {.report i .notice #f .playing #f .primary '("Calories" 0) .secondary '("Calories" 0)
            .primary-hidden '() .secondary-hidden '()}))
     (on :observe [key name i]
       => (if (eq? key :primary) (State-update s {.primary (list name i)})
@@ -457,11 +460,11 @@
     (if (member name names) (remove name names) (cons name names)))
   (defn display-number [v] (if (integer? v) (number->string (exact v)) (format "~,1f" v)))
   (defn accent-set [s] (list (mint s) (blue s) (coral s) (lime s) (if s.light #x7950be #xc6a4ff)))
-  (defview report-chart [s key heading series]
+  (defn report-chart [s key heading series]
     (let* [first (eq? key :primary) point (if first s.primary s.secondary)
         hidden (if first s.primary-hidden s.secondary-hidden)
         base (colors s (mint s) display-number)]
-      (apply charts/chart key
+      (apply charts/prepare
         (charts/title heading)
         (charts/chart-theme base)
         (charts/animate :tween .24 :ease-out)
@@ -484,7 +487,7 @@
         (disk 18 20 5 (blue s))
         (word 32 20 14 text bold (ink s) 0)
         (word (- w 12) 20 13 (canvas/fit-text description 13 regular (- w 125)) regular (muted s) 1))))
-  (defview report-left [s]
+  (defn report-left [s]
     (case s.report
       [(0)
         (report-chart s :primary "Energy by nutrient"
@@ -524,6 +527,7 @@
               '((1704067200 52) (1706745600 73) (1709251200 65)
                 (1711929600 93) (1714521600 101) (1717200000 120))
               (charts/curve :monotone) (charts/point-shape :circle 4)
+              (charts/data-labels (fn [i x y] (and (= i 4) (display-number y))))
               (charts/gradient (mint s) (surface s)) (charts/line-style 3))
             (charts/line-series "Goal" '((1704067200 90) (1717200000 90))
               (charts/point-shape :none) (charts/color (blue s)) (charts/line-style 2 7 5))))]
@@ -532,7 +536,7 @@
           (list (charts/polar-area "Time" '(4 7 14 8 3)) (charts/y-axis :left (charts/unit "min"))
             (charts/labels '("Easy" "Base" "Aerobic" "Tempo" "Peak"))
             (charts/slice-colors (list (blue s) (mint s) (lime s) (if s.light #xb2491d #xf19650) (coral s)))))]))
-  (defview report-right [s]
+  (defn report-right [s]
     (case s.report
       [(0)
         (report-chart s :secondary "Meal breakdown"
@@ -564,7 +568,10 @@
             (charts/tooltip-view (fn [name index text] (effort-note s name index text)))
             (charts/tooltip :none)
             (charts/line-series "Power" '((1 780) (10 620) (60 415) (300 322) (1200 243) (5400 180))
-              (charts/point-shape :square 5) (charts/color (blue s)))))]
+              (charts/renderer (fn [i x y current?]
+                  (list (list :dot x y (if current? 8 5) (blue s))
+                    (list :dot x y (if current? 4 2) (surface s)))))
+              (charts/color (blue s)))))]
       [else
         (report-chart s :secondary "Time in zone"
           (list (charts/orientation :horizontal) (charts/y-axis :left (charts/unit "min"))
@@ -579,14 +586,39 @@
             (at x (if second 50 0) (- dx 6) 44
               (action s label label (list :report i) (= i s.report)))))
         topics (iota 6))))
+  ;; Freeze data at the moment Save is requested. Model changes while a
+  ;; picker is open must never redirect a write to another report.
+  (defn export-data [s key kind]
+    (let [report (if (eq? key :primary) (report-left s) (report-right s))]
+      (if (eq? kind :csv) (charts/rows report) (charts/snapshot report 960 540 :ltr))))
+  (defn exporting? [s] s.export-job)
+  (defn export-status [s job notice]
+    (State-update s {.export-job job .notice notice}))
+  (defview export-row [s key width]
+    (let* [size (min 82 (/ (- width 84) 3)) x (- width (* 3 size))
+        label (if (and s.notice (eq? key (car s.notice))) (cadr s.notice) "Export")]
+      (apply view/stack (if (eq? key :primary) :export-first :export-second) :start :start
+        (at 0 0 x 44
+          (view/paint-local [tree node w h] (view/label :status label)
+            (word 8 22 14 label bold (muted s) 0)))
+        (map (fn [i name kind]
+            (at (+ x (* size i)) 0 (- size 4) 44
+              (view/paint-local [tree node w h]
+                (view/button (format "export-~a-~a" key kind)
+                  (format "Save ~a chart as ~a" (if (eq? key :primary) "first" "second") name)
+                  (list :export key kind))
+                (rect 0 0 w h 15 (surface s))
+                (cue tree node w h s)
+                (word (* .5 w) (* .5 h) 15 name bold (ink s) .5))))
+          (iota 3) '("PNG" "SVG" "CSV") '(png svg csv)))))
   (defview reports [s w wide gap]
     (let* [band (if wide 44 94) y (+ 94 band) top (+ y (if wide 116 102))
         width (if wide (* .5 (- w gap)) w) height (if wide 434 374)
-        second (if wide top (+ top height gap))
+        second (if wide top (+ top height gap 54))
         headline (list-ref highlights s.report) note (list-ref notes s.report)]
       (view/on-back '(report #f)
         (view/scroll-view :reports
-          (view/size w (+ second height 20)
+          (view/size w (+ second height 74)
             (view/stack (page-name s) :start :start
               (at 0 14 64 44 (action s :back "Back" '(report #f) #f))
               (at 74 14 (- w 128) 44
@@ -604,8 +636,10 @@
                   (word (if wide (- width 24) 32) (if wide 50 62) (if wide 18 14)
                     (canvas/fit-text note (if wide 18 14) regular (- width 42))
                     regular (ink s) (if wide 1 0))))
-              (at 0 top width height (report-left s))
-              (at (if wide (+ width gap) 0) second width height (report-right s))))))))
+              (at 0 top width height (charts/chart :primary (report-left s)))
+              (at 0 (+ top height 6) width 44 (export-row s :primary width))
+              (at (if wide (+ width gap) 0) second width height (charts/chart :secondary (report-right s)))
+              (at (if wide (+ width gap) 0) (+ second height 6) width 44 (export-row s :secondary width))))))))
   (defview dashboard [s viewport safe]
     (let* [width (layout/width safe) height (layout/height safe)
         wide (and (>= width 820) (<= (system/text-scale) 1.15)) margin (if wide 32 14)
