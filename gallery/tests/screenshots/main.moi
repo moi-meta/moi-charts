@@ -243,9 +243,9 @@
   (defn reading [t] (view/node-description (screen/node t :primary)))
   (for-each (fn [id first second]
       (let* [s (reduce initial (list :report id))
-             tree (screen/mount (page s) 1120 794)
-             before (reading tree)
-             a (reduce s (screen/tap! tree :guide .2))]
+          tree (screen/mount (page s) 1120 794)
+          before (reading tree)
+          a (reduce s (screen/tap! tree :guide .2))]
         (screen/render! tree (page a) 1120 794)
         (expect (contains-text? (reading tree) first))
         (let [b (reduce a (screen/tap! tree :guide .5))]
@@ -254,7 +254,7 @@
           (screen/render! tree (page (reduce b (screen/tap! tree :guide .8))) 1120 794)
           (expect (reading tree) => before))))
     (iota 9) '("972" "72" "144" "6.4" "14" "93" "174" "Count 6" "44")
-             '("648" "58" "135" "93" "3" "120" "98" "Count 2" "41"))
+    '("648" "58" "135" "93" "3" "120" "98" "Count 2" "41"))
   (def hidden (reduce (reduce initial '(report 8)) '(toggle-group primary "Minutes")))
   (def a (reduce hidden '(guide)))
   (def b (reduce a '(guide)))

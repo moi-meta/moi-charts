@@ -28,29 +28,29 @@
            (when (not result) => state)
            (when (pair? result)
              => (moi/with-effects
-                  (export-status state key (list key "Saving…"))
-                  (moi/cancel :picker)
-                  (async/perform :save
-                    (fn [progress stopped?]
-                      (let [bytes (case kind
-                              [(png) (output/png data)]
-                              [(svg) (string->utf8 (output/svg data "Outfit, sans-serif"))]
-                              [(csv) (string->utf8 (output/csv data))])]
-                        (and (not (stopped?)) (documents/write-bytes! (car result) bytes))))
-                    30)))
+               (export-status state key (list key "Saving…"))
+               (moi/cancel :picker)
+               (async/perform :save
+                 (fn [progress stopped?]
+                   (let [bytes (case kind
+                         [(png) (output/png data)]
+                         [(svg) (string->utf8 (output/svg data "Outfit, sans-serif"))]
+                         [(csv) (string->utf8 (output/csv data))])]
+                     (and (not (stopped?)) (documents/write-bytes! (car result) bytes))))
+                 30)))
            (else => (moi/with-effects
-                      (export-status state #f (list key (if (eq? result :cancelled) "Export" "Failed")))
-                      (moi/cancel :picker))))))
+               (export-status state #f (list key (if (eq? result :cancelled) "Export" "Failed")))
+               (moi/cancel :picker))))))
   (on :worker [:save status saved?]
     when (symbol? (exporting? state))
     => (export-status state #f
          (list (exporting? state) (if (and (eq? status :done) saved?) "Saved" "Failed"))))
   (else
     => (let [next (reduce state event)]
-         (cond
-           (when (eq? (playing? state) (playing? next)) => next)
-           (when (playing? next) => (moi/with-effects next (moi/every :sample .25)))
-           (else => (moi/with-effects next (moi/cancel :sample)))))))
+      (cond
+        (when (eq? (playing? state) (playing? next)) => next)
+        (when (playing? next) => (moi/with-effects next (moi/every :sample .25)))
+        (else => (moi/with-effects next (moi/cancel :sample)))))))
 
 (defview page [state viewport safe]
   (view/system-bars! (light? state) (light? state))

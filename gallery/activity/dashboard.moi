@@ -1,5 +1,6 @@
 (library (activity dashboard)
-  (export initial reduce dashboard light? playing?
+  (export
+    initial reduce dashboard light? playing?
     interval selection selected-time export-data exporting?
     export-status)
   (import
@@ -71,7 +72,7 @@
   (defevent handle [s event]
     (on :report [i]
       => (State-update s {.report i .guide #f .notice #f .playing #f .primary '("Calories" 0) .secondary '("Calories" 0)
-           .primary-hidden '() .secondary-hidden '()}))
+             .primary-hidden '() .secondary-hidden '()}))
     (on :guide []
       when s.report
       => (State-update s {.guide (case s.guide [(#f) 0] [(0) 1] [else #f])}))
@@ -88,10 +89,14 @@
       => (State-update (reset-run s) {.dense dense .time (if dense s.time (* 60 (div (+ s.time 30) 60)))}))
     (on :pin [seconds]
       => (State-update s {.time seconds .playing #f}))
-    (on :zoom [k from to] => (magnify s k from to))
-    (on :step [k] => (magnify s k (focus-time s) (focus-time s)))
-    (on :range [] => (State-update s {.mark (and (not s.mark) s.time) .playing #f}))
-    (on :reset [] => (reset-run s))
+    (on :zoom [k from to]
+      => (magnify s k from to))
+    (on :step [k]
+      => (magnify s k (focus-time s) (focus-time s)))
+    (on :range []
+      => (State-update s {.mark (and (not s.mark) s.time) .playing #f}))
+    (on :reset []
+      => (reset-run s))
     (on :pan [delta]
       => (State-update s {.limits (scale/pan (domain s) s.limits delta) .playing #f}))
     (on :replay []
@@ -312,7 +317,7 @@
       (scale/append-sample history seconds (cadr p))))
   (defn follow [s t beats rates]
     (State-update s {.playing (< t 2160) .dense #t .end t .time t
-      .beats beats .rates rates .mark #f .limits (list (- t 600) t)}))
+        .beats beats .rates rates .mark #f .limits (list (- t 600) t)}))
   (defn start-replay [s]
     (defn samples [heart]
       (fold-left (fn [ring i] (push-reading s ring (* i 5) heart)) (scale/stream 121) (iota 121)))
@@ -341,7 +346,7 @@
   (def initial (prepare (State-new {})))
   (defn reduce [s event]
     (let* [takeover (and s.guide (pair? event) (memq (car event) '(observe toggle-group))
-                      (eq? (cadr event) :primary))
+          (eq? (cadr event) :primary))
         next (handle (if takeover (State-update (preview s) {.guide #f}) s) event)
         fresh (or (not (= s.day next.day)) (not (= s.week next.week))
           (not (eq? s.dense next.dense)) (not (eq? s.light next.light)) (not (eqv? s.end next.end)))
@@ -349,7 +354,7 @@
         moved (or fresh (not (equal? s.limits next.limits)) (not (eq? s.expanded next.expanded)))]
       (if (or moved (not (equal? (selection s) (selection next))))
         (State-update state {.pulse (guided state #t state.pulse moved)
-          .energy (guided state #f state.energy moved)})
+            .energy (guided state #f state.energy moved)})
         state)))
   (defn pin [x] (list :pin x))
   (defn chart-theme [s]
@@ -735,18 +740,18 @@
           (view/themed (chart-theme s)
             (if s.report (reports s w wide gap)
               (if s.expanded
-              (details s w height gap)
-              (view/scroll-view :scroll
-                (view/size w content
-                  (view/stack :layout :start :start
-                    (at 0 (if wide 19 10) w 54 (heading s w))
-                    (at 0 y col a (distance s col a))
-                    (at (if wide split 0) (if wide y bottom)
-                      side (if wide a 246) (goal s side (if wide a 246)))
-                    (at 0 training-top col b (training s col b))
-                    (at (if wide (- w 532) 0) (if wide 24 (- stats 58)) (if wide 116 (- (* .5 w) 4)) 44
-                      (action s :explore "Insights" '(report 0) #t))
-                    (at (if wide (- w 408) (+ (* .5 w) 4)) (if wide 24 (- stats 58)) (if wide 141 (- (* .5 w) 4)) 44
-                      (action s :expand "Run details  ↗" '(details #t) #f))
-                    (at (if wide split 0) stats side card (measurement s #t side card))
-                    (at (if wide split 0) (+ stats card gap) side card (measurement s #f side card)))))))))))))
+                (details s w height gap)
+                (view/scroll-view :scroll
+                  (view/size w content
+                    (view/stack :layout :start :start
+                      (at 0 (if wide 19 10) w 54 (heading s w))
+                      (at 0 y col a (distance s col a))
+                      (at (if wide split 0) (if wide y bottom)
+                        side (if wide a 246) (goal s side (if wide a 246)))
+                      (at 0 training-top col b (training s col b))
+                      (at (if wide (- w 532) 0) (if wide 24 (- stats 58)) (if wide 116 (- (* .5 w) 4)) 44
+                        (action s :explore "Insights" '(report 0) #t))
+                      (at (if wide (- w 408) (+ (* .5 w) 4)) (if wide 24 (- stats 58)) (if wide 141 (- (* .5 w) 4)) 44
+                        (action s :expand "Run details  ↗" '(details #t) #f))
+                      (at (if wide split 0) stats side card (measurement s #t side card))
+                      (at (if wide split 0) (+ stats card gap) side card (measurement s #f side card)))))))))))))
