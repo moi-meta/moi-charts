@@ -1,8 +1,8 @@
 # moi-charts
 
-**0.9.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.9.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.9.0) · [Release notes](CHANGELOG.md)
+**1.0.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.0.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%401.0.0) · [Release notes](CHANGELOG.md)
 
-Export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones, training volume, interval ranges, session statistics and training balance. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
+Explore nine [interactive guides](#interactive-guides), export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones, training volume, interval ranges, session statistics and training balance. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
 [![Sleep and recovery in Motion](gallery/tests/baselines/recovery.png)](gallery/activity/dashboard.moi)
 
@@ -11,12 +11,33 @@ Export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-
 Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
 
 ```sh
-moi add moi-charts@0.9.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@1.0.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
 
 **Targets** Windows x64, Linux x64, macOS Apple silicon and Intel, Android ARM64 and x86-64. macOS follows the SDK's preview status.
+
+## Using 1.x
+
+The public API consists of the documented exports of `moi-charts`, `moi-charts/scale` and `moi-charts/output`. See [all 100 entries](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.0.0), including signatures, return values, examples and source links. In a project with restored dependencies, type a qualified call such as `charts/heatmap` in VS Code or Zed. Hover for its contract or use Go to Definition to follow the implementation.
+
+- A patch can correct a bug within a documented contract. Minor versions may add exports, series, options and overloads. A breaking change to a supported signature, required argument, callback, event, documented return shape, coordinate convention, CSV field or supported SDK range requires a new major version. Prefer qualified imports so additive names never shadow app code.
+- Use series names and original zero-based indices for selection. Name changes are data changes. Keep the same view key across updates. Use Unix seconds for calendar coordinates, elapsed values for duration axes and explicit units on both value axes.
+- Treat prepared objects, caches, scene internals and the internal drawing commands in snapshots as opaque. Hand snapshots to the output library. Exact pixels, line wrapping, tick choices, allocation counts and animation timings can change. Keep raw samples if you need to repeat an analysis.
+- Upgrade a pinned dependency with `moi update moi-charts@1.0.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json`. Read the pin diff, restore dependencies and run your tests before committing. Migration trials compiled the unmodified gallery sources from every 0.1.0–0.9.0 minor release with 1.0.0 on SDK 2.7. Their 114 test cases ran in disposable copies. The 0.1–0.8 suites generated fresh screenshots in those copies. The 0.9.0 gallery also matched its original 40 baselines. Projects on older SDKs can keep their existing package.
+- Keep the 0.x `trend`, `columns`, `timeline` or canvas calls where they fit. For example, a painter taking `(values area paint progress)` still works. Move to `chart` for several series, a legend or export. Use `prepare` when actions and rendering should share a scene. No app-wide rewrite is needed.
+
+## Interactive guides
+
+[![Guide selecting Tuesday afternoon in Motion](gallery/tests/baselines/guide.png)](gallery/activity/dashboard.moi)
+
+In **Motion → Insights**, choose any of the nine reports and press **Guide**. **Next** highlights a second observation in the first plot. **Done** restores the earlier selection and filters. Picking a mark or toggling a series yourself takes over immediately.
+
+1. Choose **Pace**. Two readings have the same speed. Compare the selected points at 8.8 km/h to see why X alone cannot identify a sample.
+2. Choose **Recovery**. Read hours against the left axis and the recovery score against the right. Tab to a chart, move with the arrow keys, then use Space on a legend checkbox. Hiding every series leaves an empty state that the legend can restore.
+3. Choose **Balance**. Compare Tuesday afternoon to Sunday morning. Try the CSV export to get all 42 cells. The PNG and SVG actions export the selected chart with its current visibility.
+4. Open **Run details**. Zoom or pinch, pan the interval and inspect two measurements at one time. Use the visible controls if a pinch is inconvenient.
 
 ## Compose a chart
 
@@ -512,3 +533,10 @@ Repeat the release benchmark with each `MOI_CHART_CASE` below, using the default
 | SDL GPU | linked | 0.80 ms | 30.50 ms | 7.06 ms | — | 693,545 |
 
 The SDL GPU control also exhibited long gaps with no chart. The control recorded 18 intervals above 25 ms and mixed recorded 36. This separates callback scheduling from construction cost but does not establish a driver or runtime cause. Recheck both on the target device.
+
+### Release checks in 1.0.0
+
+- Run `scheme --libdirs "src;../moi/scheme" --script tests/contract.ss` from the package root on Windows. Use a colon on Unix. This checks exported names against editor metadata and compares calls with the 1.0 signatures. Both editors read the same package manifest.
+- [The release workflow](.github/workflows/test.yml) installs the local ZIP in a disposable copy of [the README example](tests/interaction/main.moi). Run `moi test . --screenshots` there. Pixel checks cover heatmap direction and intensity at 1× and 2×, clipping, candles and histogram marks. The functional checks include roles and descriptions. Motion has separate Windows software-renderer baselines.
+- Check keyboard focus, arrow-key inspection and both legend checkboxes with an accessibility client. On Ubuntu 24.04, [the Orca probe](tests/reader.ss) checks the focused chart, updated Wednesday reading and both series toggles through AT-SPI in an isolated X11 session. Speech is off during automation. A human listening check remains valuable on every target.
+- For the Windows x64 release fixture set `MOI_CHART_BUDGET=1` and run each of `control`, `mixed`, `styled` and `linked` with Direct3D 11 and SDL GPU. Require 180 warmed paint intervals, P95 interval ≤40 ms, P95 timer-to-paint ≤16 ms and ≤1,100,000 Scheme bytes per paint (90,000 for control). Where measured, require mean preparation ≤5 ms and P95 pointer lookup ≤1 ms. The limits detect regressions against the Xeon E-2176M results above. They are neither a frame-rate guarantee nor thresholds for virtual machines.

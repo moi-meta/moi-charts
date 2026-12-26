@@ -1,0 +1,53 @@
+(import
+  (open moi/test)
+  moi/test/screen
+  moi/view
+  moi-charts:charts)
+
+;; Sample stable interiors instead of comparing platform glyph rasterizers.
+;; Four distinct observations give each quadrant a different intensity.
+(defview heat [direction]
+  (view/direction direction
+    (charts/chart :hours
+      (charts/title "Hours by day")
+      (charts/heatmap "Time" '((0 3) (1 2))
+        (charts/color #x09ff09)
+        (charts/matrix-labels '("Mon" "Tue") '("AM" "PM")))
+      (charts/selection "Time" 1 (fn [name i] (list :pick name i))))))
+
+(defn check-heat [direction scale]
+  (def rgba (screen/screenshot (heat direction) 360 264 scale 1 #f))
+  (defn green [x y]
+    (bytevector-u8-ref rgba (+ 1 (* 4 scale (+ x (* 360 scale y))))))
+  (def left (if (eq? direction :rtl) 265 100))
+  (def right (- 365 left))
+  (expect (= (bytevector-length rgba) (* 360 264 scale scale 4)))
+  (expect (< (green left 185) (green left 105) (green right 105) (green right 185)))
+  (expect (> (green right 185) 235))
+  (expect (< (green 8 185) 140)))
+
+(test "Heatmap orientation, intensity and clipping at 1x and 2x"
+  (for-each (fn [direction] (check-heat direction 1) (check-heat direction 2)) '(ltr rtl)))
+
+(test "Chart semantics and spoken reading survive font rasterization"
+  (def tree (screen/mount (heat :ltr) 360 264))
+  (expect (screen/role tree :hours) => :slider)
+  (expect (screen/accessible-name tree :hours) => "Hours by day")
+  (def spoken (view/node-description (screen/node tree :hours)))
+  (expect (string=? (substring spoken 0 8) "Tue · AM"))
+  (screen/render! tree (heat :rtl) 360 264)
+  (expect (view/node-description (screen/node tree :hours)) => spoken))
+
+(test "Candles and distribution marks paint visible body pixels"
+  (defn check [mark]
+    (def image (screen/screenshot (charts/chart :marks mark) 360 264 1 1 #f))
+    (defn count [i n]
+      (if (>= i (* 360 224)) n
+        (count (+ i 1)
+          (if (and (< 64 (mod i 360) 325)
+                   (> (bytevector-u8-ref image (* 4 i)) 225)
+                   (< (bytevector-u8-ref image (+ 1 (* 4 i))) 65))
+              (+ 1 n) n))))
+    (expect (> (count (* 360 75) 0) 150)))
+  (check (charts/candlesticks "OHLC" '((0 14 95 11 80)) (charts/color #xff2211)))
+  (check (charts/histogram "Count" '(1 1 2 3) 2 (charts/color #xff2211))))

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0
+
+- Stabilize the [public API](README.md#using-1x) for SDK 2.7 through the rest of the 2.x line. Include all 100 exported names in the shared editor contract, including the main library’s re-export of `series`.
+- Check actual exports and documented signatures, regional pixels in both directions, accessible keyboard interactions and release performance budgets.
+- Try two linked observations on any Insights report using Guide, Next and Done. Selecting a mark takes control. Finishing the guide restores earlier filters.
+
 ## 0.9.0
 
 - Add candlesticks, OHLC ticks, box plots, histograms, labeled heatmaps and waterfall charts. Preserve original samples in exported tables and describe selected ranges for assistive technology.

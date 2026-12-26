@@ -1,0 +1,41 @@
+(import
+  moi/view
+  moi-charts:charts)
+
+(defstruct Report {
+  .name "Sleep"
+  .index 1
+  .hidden '()
+})
+
+(defevent update [state event]
+  (on :pick [name index]
+    => (Report-update state {.name name .index index}))
+  (on :toggle [name]
+    => (let [hidden state.hidden]
+         (Report-update state {
+           .hidden (if (member name hidden)
+                       (remove name hidden)
+                       (cons name hidden))
+         })))
+  (else => state))
+
+(defview report [state]
+  (charts/chart :recovery
+    (charts/title "Sleep and recovery")
+    (charts/labels '("Mon" "Tue" "Wed" "Thu"))
+    (charts/y-axis :left (charts/unit "h"))
+    (charts/y-axis :right (charts/axis 0 100 4 number->string))
+    (charts/bar-series "Sleep" '(7 8 6 9)
+      (charts/color #x82abff))
+    (charts/line-series "Score" '(77 86 55 92)
+      (charts/axis-side :right)
+      (charts/curve :monotone))
+    (charts/selection state.name state.index
+      (fn [name i] (list :pick name i)))
+    (charts/legend :bottom state.hidden
+      (fn [name] (list :toggle name)))
+    (charts/tooltip :shared)
+    (charts/animate :spring)))
+
+(view/run (Report-new {}) update report)

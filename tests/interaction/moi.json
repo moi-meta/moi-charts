@@ -1,0 +1,7 @@
+{
+  "name": "ChartGuide",
+  "id": "org.moi.probe.chartguide",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "executable": "ChartGuide"
+}

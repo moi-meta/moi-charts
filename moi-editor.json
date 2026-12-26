@@ -2291,6 +2291,22 @@
           }
         },
         "since": "0.9.0"
+      },
+      "series": {
+        "summary": "Scale nonnegative finite values by their maximum and progress from 0 to 1. Re-exported from moi-charts/scale.",
+        "returns": "A list of normalized heights.",
+        "example": "(@ '(2 4 1) 1)",
+        "parameters": {
+          "values": {
+            "type": "list",
+            "description": "Finite nonnegative samples in display order."
+          },
+          "progress": {
+            "type": "real",
+            "description": "Animation fraction between zero and one."
+          }
+        },
+        "since": "0.1.0-preview.1"
       }
     },
     "moi-charts/output": {

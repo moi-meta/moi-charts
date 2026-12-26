@@ -48,6 +48,15 @@ jobs:
       - name: Build a release from the package ZIP and run it
         working-directory: sdk
         run: ./moi test --suite package-probe --source ../package
+      - name: Check public signatures and rasterized chart regions
+        working-directory: sdk
+        run: |
+          chez="$HOME/.moi/sdk/csv10.4.1/$MACHINE"
+          (cd ../package && SCHEMEHEAPDIRS="$chez/boot/$MACHINE" "$chez/bin/$MACHINE/scheme" --libdirs "src:../sdk/scheme" --script tests/contract.ss)
+          ./moi publish ../package --output "$RUNNER_TEMP/packed"
+          cp -R ../package/tests/interaction "$RUNNER_TEMP/interaction"
+          ./moi add "$RUNNER_TEMP"/packed/moi-charts-*.zip --project "$RUNNER_TEMP/interaction"
+          ./moi test "$RUNNER_TEMP/interaction" --screenshots
 
   linux:
     runs-on: ubuntu-24.04
@@ -70,10 +79,53 @@ jobs:
             zlib1g-dev liblz4-dev libpango1.0-dev libatk-bridge2.0-dev libmediainfo-dev libgdk-pixbuf-2.0-dev libsoup-3.0-dev glib-networking libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libwayland-dev libxkbcommon-dev \
             libdecor-0-dev libdrm-dev libgbm-dev libegl-dev libgl-dev libasound2-dev libpulse-dev glslc \
-            fonts-dejavu-core fonts-noto-color-emoji libgl1-mesa-dri mesa-vulkan-drivers weston xvfb xauth xdotool at-spi2-core libatspi2.0-dev dbus-x11
+            fonts-dejavu-core fonts-noto-color-emoji libgl1-mesa-dri mesa-vulkan-drivers weston xvfb xauth xdotool at-spi2-core libatspi2.0-dev dbus-x11 orca
       - name: Run a release probe on X11
         working-directory: sdk
         run: |
           ./moi setup --target linux
           ./moi prepare --host-only
           dbus-run-session -- xvfb-run -a ./moi test --suite package-probe --source ../package
+      - name: Check public signatures and rasterized chart regions
+        working-directory: sdk
+        env:
+          MACHINE: ta6le
+        run: |
+          chez="$HOME/.moi/sdk/csv10.4.1/$MACHINE"
+          (cd ../package && SCHEMEHEAPDIRS="$chez/boot/$MACHINE" "$chez/bin/$MACHINE/scheme" --libdirs "src:../sdk/scheme" --script tests/contract.ss)
+          ./moi publish ../package --output "$RUNNER_TEMP/packed"
+          cp -R ../package/tests/interaction "$RUNNER_TEMP/interaction"
+          ./moi add "$RUNNER_TEMP"/packed/moi-charts-*.zip --project "$RUNNER_TEMP/interaction"
+          dbus-run-session -- xvfb-run -a ./moi test "$RUNNER_TEMP/interaction" --screenshots
+      - name: Inspect a Linux release with Orca on an isolated display
+        working-directory: sdk
+        timeout-minutes: 8
+        run: |
+          ./moi build "$RUNNER_TEMP/interaction" --target linux --release
+          mkdir "$RUNNER_TEMP/guide"
+          tar -xzf build/release/org.moi.probe.chartguide/ChartGuide-*-linux-x64.tar.gz -C "$RUNNER_TEMP/guide"
+          export SCHEMEHEAPDIRS="$HOME/.moi/sdk/csv10.4.1/ta6le/boot/ta6le"
+          export SCHEME="$HOME/.moi/sdk/csv10.4.1/ta6le/bin/ta6le/scheme"
+          export READER_TEST="$PWD/../package/tests/reader.ss"
+          export LC_ALL=C.UTF-8 GDK_BACKEND=x11 SDL_VIDEODRIVER=x11
+          cd "$RUNNER_TEMP"
+          dbus-run-session -- xvfb-run -a sh -es <<'READER'
+          orca --debug-file="$PWD/orca.log" -d braille -d speech >startup.log 2>&1 &
+          reader=$!
+          sleep 4
+          (cd guide && exec ./ChartGuide) >chart.log 2>&1 &
+          app=$!
+          trap 'kill "$app" "$reader" 2>/dev/null || true' EXIT
+          timeout 15s xdotool search --sync --onlyvisible --name ChartGuide windowfocus --sync
+          sleep 2
+          for key in Tab Right Tab space Tab space; do
+            xdotool key "$key"
+            sleep 1
+          done
+          # Orca buffers its event log. Finish the isolated session before reading.
+          kill "$app" "$reader"
+          wait "$reader" || true
+          wait "$app" || true
+          trap - EXIT
+          "$SCHEME" --script "$READER_TEST"
+          READER
