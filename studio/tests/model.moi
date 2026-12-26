@@ -1,0 +1,16 @@
+(import
+  (open moi/test)
+  (open lab/model))
+
+(test "Every gallery item has a unique key and opens the corresponding preset"
+  (expect (= 22 (length catalog)))
+  (for-each (fn [item]
+      (let* [key (car item) s (change initial (list :choose key))]
+        (expect (eq? (lookup key) item))
+        (expect (eq? s.kind key))))
+    catalog))
+
+(test "Case-insensitive gallery search includes categories"
+  (expect (map car (matches "FiNaNcE")) => '(candle ohlc waterfall))
+  (expect (map car (matches "simulated")) => '(market sensor))
+  (expect (matches "no such preset") => '()))

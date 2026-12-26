@@ -1,0 +1,282 @@
+(library (lab model)
+  (export
+    Studio Studio-new Studio-update initial change
+    catalog lookup title description matches
+    choices palettes swatch accent surface
+    ink minor wash line-color mix
+    round-int ramp chart-values label-at live?
+    radial? sector? curves? focused-values bench-run
+    elapsed-name)
+  (import moi-charts/scale)
+
+  ;; Each entry names a real, editable example. The last field is also
+  ;; searchable, so "finance" and "distribution" work as well as chart names.
+  (def catalog
+    '((area "Area" "Website visits" "Trends")
+      (line "Line" "Weekly signups" "Trends")
+      (bar "Bar" "Orders by month" "Compare")
+      (horizontal "Horizontal bar" "Channel reach" "Compare")
+      (mixed "Mixed" "Revenue and target" "Compare")
+      (stacked "Stacked bars" "Trips by transport" "Compare")
+      (pie "Pie" "Device share" "Composition")
+      (doughnut "Doughnut" "Traffic sources" "Composition")
+      (polar "Polar area" "Wind speed" "Composition")
+      (radar "Radar" "Team skills" "Composition")
+      (gauge "Gauge" "Storage used" "Progress")
+      (scatter "Scatter" "Distance and pace" "Distribution")
+      (bubble "Bubble" "Campaign reach" "Distribution")
+      (heatmap "Heatmap" "Visits by day and hour" "Distribution")
+      (histogram "Histogram" "Session lengths" "Distribution")
+      (box "Box plot" "Delivery times" "Distribution")
+      (candle "Candlestick" "Daily trading range" "Finance")
+      (ohlc "OHLC" "Open, high, low, close" "Finance")
+      (waterfall "Waterfall" "Cash flow" "Finance")
+      (market "Live market" "Simulated prices" "Simulation")
+      (sensor "Live sensor" "Simulated voltage" "Simulation")
+      (bench "Performance" "Windowed trace" "Benchmark")))
+  (defn lookup [id] (assq id catalog))
+  (defn title [id] (cadr (lookup id)))
+  (defn description [id] (caddr (lookup id)))
+  (defn matches [query]
+    (let [n (string-length query)]
+      (filter (fn [item]
+          (let [haystack (format "~a ~a ~a" (cadr item) (caddr item) (cadddr item))]
+            (let loop [i 0]
+              (and (<= (+ i n) (string-length haystack))
+                (or (string-ci=? query (substring haystack i (+ i n))) (loop (+ i 1)))))))
+        catalog)))
+  (defn choices [s] (matches s.query))
+  (defn live? [s] (memq s.kind '(market sensor)))
+  (defn sector? [s] (memq s.kind '(pie doughnut polar)))
+  (defn radial? [s] (or (sector? s) (eq? s.kind :radar)))
+  (defn curves? [s] (memq s.kind '(area line mixed sensor bench)))
+  (defn round-int [v] (exact (round v)))
+  (defn mix [a b p]
+    (fold-left (fn [c shift]
+        (+ c (bitwise-arithmetic-shift-left (round-int (+ (* (- 1 p) (bitwise-bit-field a shift (+ shift 8)))
+                (* p (bitwise-bit-field b shift (+ shift 8))))) shift)))
+      0 '(0 8 16)))
+  (def palettes
+    '(("Iris" #x7051f6 #xff8552 #x1cb6ad #xe85995 #xffc450 #x3a85ff)
+      ("Lagoon" #x009990 #x5c66ee #x55bed7 #xfc9254 #x5db865 #xfb6b96)
+      ("Sorbet" #xf16545 #xf8b33c #xe44f80 #x9665e4 #x4ba7da #x56bf9b)
+      ("Cobalt" #x2468ed #x13baab #x8662f6 #xfa9958 #x55ae5b #xefa7bd)
+      ("Berry" #xd94386 #x7952d7 #xe9a138 #x18b794 #x4192fa #xff7856)))
+  (defn swatch [s i]
+    (let [c (list-ref (cdr (list-ref palettes s.palette)) (mod i 6))]
+      (if s.night (mix c #xffffff .22) c)))
+  (defn accent [s] (if s.night #xa998ff #x6947e9))
+  (defn surface [s] (if s.night #x1c1e2b #xffffff))
+  (defn ink [s] (if s.night #xf4f3fc #x1a1b30))
+  (defn minor [s] (if s.night #xacaec6 #x65687f))
+  (defn wash [s] (if s.night #x12131e #xf6f7fb))
+  (defn line-color [s] (if s.night #x333545 #xe6e7ef))
+  (def months '("Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug" "Sep" "Oct" "Nov" "Dec"))
+  (defstruct Studio {
+    .kind :area
+    .page :work
+    .tab :style
+    .query ""
+    .night #f
+    .palette 0
+    .curve :monotone
+    .stroke 3
+    .stripe 0
+    .gap 0
+    .lift 5
+    .ring 0
+    .glow 25
+    .fade 160
+    .grid #t
+    .points #f
+    .fill #t
+    .second #t
+    .readout #t
+    .values '(30 42 39 61 48 52 75 68 84 60 71 94)
+    .other '(14 24 20 34 24 33 37 31 51 35 42 54)
+    .selected "Direct"
+    .index 6
+    .edit 0
+    .draft ""
+    .offset 0
+    .seed 17
+    .speed 1
+    .easing :smooth
+    .progress 1
+    .looping #f
+    .running #f
+    .step 0
+    .size 100000
+    .result #f
+    .busy #f
+    .saving #f
+    .notice #f
+  })
+  (def initial (Studio-new {}))
+  (defn focused-values [s] (if (= s.edit 1) s.other s.values))
+  (defn label-at [s i]
+    (case s.kind
+      [(radar) (list-ref '("Design" "Data" "Product" "Writing" "Code" "Research") i)]
+      [(polar) (list-ref '("N" "NE" "E" "SE" "S" "SW" "W" "NW") i)]
+      [(pie) (list-ref '("Mobile" "Desktop" "Tablet" "Watch" "Other") i)]
+      [(doughnut horizontal) (list-ref '("Direct" "Referral" "Paid" "Email" "Social") i)]
+      [(stacked heatmap) (list-ref '("Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sun") (mod i 7))]
+      [(gauge) "Used"]
+      [(area line bar mixed waterfall) (list-ref months i)]
+      [else (format "#~a" (+ i 1))]))
+  (defn fresh [s id]
+    (let* [samples (case id
+          [(pie doughnut horizontal) '(78 52 36 23 14)]
+          [(polar) '(61 34 89 47 62 35 48 73)]
+          [(radar) '(87 51 75 66 44 91)]
+          [(stacked) '(43 28 61 38 55 42 74)]
+          [(heatmap) '(22 54 74 31 20 83 55 19 43 75 42 91 89 20 9 44 57 65 34 18 42 33 56 24 19 41 61 92 42 63 58 74 42 92 35)]
+          [(gauge) '(72)]
+          [(histogram) '(12 17 20 23 31 34 35 36 37 37 41 43 43 44 45 45 46 47 51 54 55 55 56 61 62 77 80)]
+          [(waterfall) '(96 72 33 89 21 29 78 87 28 72 65 44)]
+          [(candle ohlc market) '(29 39 33 44 57 46 54 70 60 53 73 81)]
+          [(box) '(36 58 27 68 49 34)]
+          [(bubble scatter) '(26 42 65 22 38 64 74 33 49 70 66 92)]
+          [(bar) '(40 78 53 66 48 87 53 72 92 68 51 83)]
+          [else initial.values])
+        count (length samples)]
+      (Studio-update initial {.kind id .selected (case id
+            [(pie polar doughnut) "Amount"] [(horizontal bubble) "Reach"] [(scatter) "Pace"]
+            [(stacked) "Rail"] [(box) "Days"] [(candle market ohlc) "Price"] [(waterfall) "Change"]
+            [(sensor) "Volts"] [(heatmap) "Hits"] [(histogram) "Count"] [(bench) "Signal"]
+            [else "Direct"]) .tab (if (eq? id :bench) :data :style) .values samples .night s.night .palette s.palette
+          .speed s.speed .easing s.easing .running (and (memq id '(market sensor)) #t)
+          .other (if (eq? id :radar) '(51 82 44 85 61 48) (list-head initial.other (min count 12)))
+          .fill (and (memq id '(area bar mixed radar)) #t) .index (min 6 (div count 2))
+          .points (and (memq id '(line mixed radar)) #t)
+          .seed s.seed .offset s.offset .saving s.saving})))
+  (defn ramp [s]
+    (let [p s.progress]
+      (case s.easing
+        [(linear) p]
+        [(out) (- 1 (expt (- 1 p) 3))]
+        [else (* p p (- 3 (* 2 p)))])))
+  (defn chart-values [s series]
+    (let [amount (ramp s)]
+      (if (>= amount 1) series
+        (map (fn [v i] (max 1 (round-int (* v (min 1 (/ amount (+ .36 (* .64 (/ (+ i 1) (length series))))))))))
+          series (iota (length series))))))
+  (defn randomize [s]
+    (defn series [seed old]
+      (let loop [i (length old) n seed result '()]
+        (if (zero? i) result
+          (let [next (mod (* 48271 n) 2147483647)]
+            (loop (- i 1) next (cons (+ 10 (mod next 86)) result))))))
+    (let [seed (+ s.seed 31)]
+      (Studio-update s {.seed seed .progress 1 .looping #f .draft ""
+          .values (series seed s.values) .other (series (+ seed 19) s.other)})))
+  (defn play-frame [s dt]
+    (let [v (+ s.progress (* dt s.speed))]
+      (Studio-update s {.progress (if (and s.looping (>= v 1)) 0 (min 1 v))})))
+  (defn change-item [s i text]
+    (let* [v (and (<= (string-length text) 3) (for-all char-numeric? (string->list text))
+          (string->number text))]
+      (if (and (fixnum? v) (<= 1 v 100))
+        (let* [old (focused-values s) next (list-set old i v)]
+          (Studio-update s {.draft "" .values (if (= s.edit 0) next s.values)
+              .other (if (= s.edit 1) next s.other) .running #f .progress 1 .looping #f}))
+        (Studio-update s {.draft (cons i text)}))))
+  (defn list-set [xs i v] (append (list-head xs i) (cons v (list-tail xs (+ 1 i)))))
+  (defevent change [s event]
+    (on :choose [id]
+      => (fresh s id))
+    (on :reset []
+      => (fresh (Studio-update s {.palette 0 .speed 1 .easing :smooth}) s.kind))
+    (on :page [p]
+      => (Studio-update s {.page p .busy #f .query "" .notice #f .running #f .progress 1 .looping #f}))
+    (on :search [q]
+      => (Studio-update s {.query q}))
+    (on :mode []
+      => (Studio-update s {.night (not s.night)}))
+    (on :tab [t]
+      => (Studio-update s {.tab t .draft ""}))
+    (on :palette [n]
+      => (Studio-update s {.palette n}))
+    (on :pick [name i]
+      => (Studio-update s {.selected name .index i}))
+    (on :curve [mode]
+      => (Studio-update s {.curve mode}))
+    (on :stroke [n]
+      => (Studio-update s {.stroke (round-int n)}))
+    (on :stripe [n]
+      => (Studio-update s {.stripe (round-int n)}))
+    (on :gap [n]
+      => (Studio-update s {.gap (round-int n)}))
+    (on :lift [n]
+      => (Studio-update s {.lift (round-int n)}))
+    (on :ring [n]
+      => (Studio-update s {.ring (round-int n)}))
+    (on :glow [n]
+      => (Studio-update s {.glow (round-int n)}))
+    (on :fade [n]
+      => (Studio-update s {.fade (round-int n)}))
+    (on :grid []
+      => (Studio-update s {.grid (not s.grid)}))
+    (on :points []
+      => (Studio-update s {.points (not s.points)}))
+    (on :fill []
+      => (Studio-update s {.fill (not s.fill)}))
+    (on :readout []
+      => (Studio-update s {.readout (not s.readout)}))
+    (on :second []
+      => (Studio-update s {.second (not s.second) .edit 0 .selected "Direct" .draft ""}))
+    (on :shuffle []
+      => (randomize s))
+    (on :edit [i]
+      => (Studio-update s {.edit i .draft "" .running #f}))
+    (on :value [i text]
+      => (change-item s i text))
+    (on :more [n]
+      => (Studio-update s {.offset (mod (+ s.offset n) (length catalog))}))
+    (on :speed [v]
+      => (Studio-update s {.speed v}))
+    (on :ease [v]
+      => (Studio-update s {.easing v}))
+    (on :loop []
+      => (Studio-update s {.running #f .looping (not s.looping) .progress (if s.looping 1 0)}))
+    (on :replay []
+      => (Studio-update s {.progress 0 .running #f}))
+    (on :frame [dt]
+      => (play-frame s dt))
+    (on :run []
+      => (Studio-update s {.running (not s.running) .progress 1 .looping #f .draft ""}))
+    (on :sample []
+      when s.running
+      => (let* [i (+ 1 s.step) v (+ 51 (round-int (+ (* 24 (sin (* .35 i))) (* 12 (sin (* 2.3 i))))))]
+           (Studio-update s {.step i .values (append (cdr s.values) (list v))})))
+    (on :size [n]
+      when (not s.busy)
+      => (Studio-update s {.size n .result #f .notice #f}))
+    (on :benchmark []
+      when (and (eq? s.kind :bench) (not s.busy))
+      => (Studio-update s {.busy #t .notice #f .result #f}))
+    (on :stop []
+      => (Studio-update s {.busy #f}))
+    (on :measured [result]
+      when s.busy
+      => (Studio-update s {.busy #f .result result .notice (and (not result) "Could not measure")}))
+    (else => s))
+  (defn elapsed-name [ms] (format "~,2f ms" ms))
+  ;; Only the small window crosses back to the UI. Keep the synthetic
+  ;; clock, index and measurements entirely on the cancellable worker.
+  (defn bench-run [n stopped?]
+    (defn stamp []
+      (let [t (current-time :time-monotonic)]
+        (+ (* 1000 (time-second t)) (/ (time-nanosecond t) 1000000.0))))
+    (let build [i (- n 1) xs '()]
+      (cond
+        (when (< i 0)
+          => (let* [a (stamp) trace (scale/prepare-trace xs) b (stamp)
+              data (scale/trace-window trace 0 (- n 1) 100) c (stamp)]
+            (list data (- b a) (- c b))))
+        (when (and (zero? (mod i 4096)) (stopped?)) => #f)
+        (else => (let [x (/ i n)]
+            (build (- i 1)
+              (cons (list i (round-int (+ 50 (* 15 (sin (* 37 x))) (* 10 (cos (* 83 x)))
+                      (* 4 (sin (* .441 i))) (if (zero? (mod i 17083)) 20 0)))) xs)))))))
+)

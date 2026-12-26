@@ -1,0 +1,85 @@
+(import
+  moi
+  moi/async
+  moi/canvas
+  moi/clipboard
+  moi/documents
+  moi/share
+  moi/system
+  moi/view
+  moi-charts/output
+  (open lab/model)
+  (open lab/plot)
+  (open lab/workspace))
+
+(defn watch-state [s next]
+  (def n (if (and (< next.progress 1) (system/reduced-motion?))
+      (Studio-update next {.progress 1 .looping #f}) next))
+  (defn timer [key before after interval]
+    (if (eq? before after) '() (list (if after (moi/every key interval) (moi/cancel key)))))
+  (apply moi/with-effects n
+    (append
+      (timer :animate (< s.progress 1) (< n.progress 1) .008)
+      (timer :sample s.running n.running .32)
+      (cond
+        (when (eq? s.busy n.busy) => '())
+        (when n.busy => (list (async/perform :trace
+              (fn [progress stopped?] (bench-run n.size stopped?)) 45)))
+        (else => (list (async/cancel :trace)))))))
+
+(defn save-bytes [kind data]
+  (case kind
+    [(png) (output/png data)]
+    [(svg) (string->utf8 (output/svg data "Outfit, sans-serif"))]
+    [else (string->utf8 data)]))
+(defn copy-code [s]
+  (Studio-update s {.notice (if (clipboard/write-text! (source s)) "Copied main.moi" "Clipboard unavailable")}))
+(defevent update [s event]
+  (on :start []
+    => (canvas/window-size! 1220 796)
+       (documents/selection)
+       s)
+  (on :timer [:animate delta]
+    when (< s.progress 1)
+    => (watch-state s (change s (list :frame delta))))
+  (on :timer [:sample _]
+    => (change s '(sample)))
+  (on :worker [:trace status result]
+    => (change s (list :measured (and (eq? status :done) result))))
+  (on :copy []
+    => (copy-code s))
+  (on :share []
+    => (case (share/text! "Chart Studio" (share-data s))
+         [(opened) (Studio-update s {.notice "Sharing main.moi"})]
+         [(busy) (Studio-update s {.notice "Share dialog busy"})]
+         [else (copy-code s)]))
+  (on :save [kind]
+    when (not s.saving)
+    => (let [data (export-data s kind)]
+         (if (documents/save! (if (eq? kind :moi) "main.moi" (format "~a.~a" s.kind kind)))
+           (moi/with-effects (Studio-update s {.saving (cons kind data) .notice "Saving…"})
+             (moi/every :picker .12))
+           (Studio-update s {.notice "File picker unavailable"}))))
+  (on :timer [:picker _]
+    when (pair? s.saving)
+    => (let [file (documents/selection) job s.saving]
+         (cond
+           (when (not file) => s)
+           (when (pair? file)
+             => (moi/with-effects (Studio-update s {.saving :writing})
+               (moi/cancel :picker)
+               (async/perform :write
+                 (fn [progress stopped?]
+                   (let [bytes (save-bytes (car job) (cdr job))]
+                     (and (not (stopped?)) (documents/write-bytes! (car file) bytes)))) 30)))
+           (else => (moi/with-effects
+               (Studio-update s {.saving #f .notice (if (eq? file :cancelled) "Cancelled" "Save failed")})
+               (moi/cancel :picker))))))
+  (on :worker [:write status saved?]
+    => (Studio-update s {.saving #f .notice (if (and (eq? status :done) saved?) "Saved" "Save failed")}))
+  (else => (watch-state s (change s event))))
+(defview page [s viewport safe]
+  (view/system-bars! (not s.night) (not s.night))
+  (workspace s viewport safe))
+
+(view/run-viewport initial update page)

@@ -1,0 +1,86 @@
+(import
+  (open moi/test)
+  moi/layout
+  moi-charts/output
+  moi/test/screen
+  (open lab/model)
+  (open lab/workspace)
+  (open lab/plot))
+
+(defn render [name s w h scale]
+  (let [box (layout/bounds 0 0 w h)]
+    (screen/check-screenshot name (workspace s box box) w h scale 0 #f 1)))
+
+(test "Desktop workspace" (render "workspace" initial 1220 796 1))
+(test "Phone pie" (render "phone" (change initial '(choose pie)) 360 720 2))
+(test "Gallery" (render "gallery" (change (change initial '(mode)) '(page gallery)) 862 768 1))
+(test "Compact landscape and phone with gesture insets"
+  (for-each (fn [pair]
+      (let* [w (car pair) h (cadr pair)
+          safe (layout/bounds 30 24 (- w 60) (- h 70))]
+        (expect (bytevector? (screen/screenshot (workspace initial (layout/bounds 0 0 w h) safe) w h 1 1 #f)))))
+    '((360 640) (740 360))))
+(test "Bar inspector" (render "bar" (change (change initial '(mode)) '(choose bar)) 1050 740 1))
+
+(test "Gallery selection, keyboard Back and editing data"
+  (def box (layout/bounds 0 0 360 720))
+  (defn page [s] (workspace s box box))
+  (def tree (screen/mount (page initial) 360 720))
+  (def open (screen/tap! tree :browse .1))
+  (def gallery (change initial open))
+  (expect open => '(page gallery))
+  (screen/render! tree (page gallery) 360 720)
+  (expect (screen/send! tree '(key escape)) => '(page work))
+  (expect (screen/tap! tree :bar .2) => '(choose bar))
+  (expect (screen/tap! tree :back .3) => '(page work))
+  (screen/render! tree (page (change gallery '(search "pie"))) 360 720)
+  (expect (screen/tap! tree :pie .4) => '(choose pie))
+  (expect (map car (matches "FINANCE")) => '(candle ohlc waterfall))
+  (let* [s (change initial '(tab data)) bad (change s '(value 0 "0")) edited (change bad '(value 0 "73"))]
+    (expect (car bad.values) => 30)
+    (expect (car edited.values) => 73)
+    (expect edited.draft => "")))
+
+(test "Opt-in decoration and zero-duration motion survive source export"
+  (defn has? [str part]
+    (let [n (string-length part)]
+      (exists (fn [i] (string=? part (substring str i (+ i n))))
+        (iota (max 0 (+ 1 (- (string-length str) n)))))))
+  (def pie (fold-left change initial '((choose pie) (gap 3) (lift 0) (ring 2) (fade 0))))
+  (def bar (fold-left change initial '((choose bar) (stripe 4) (glow 0))))
+  (expect (has? (source pie) "(charts/slice-gap 3)"))
+  (expect (has? (source pie) "(charts/slice-expand 0)"))
+  (expect (has? (source pie) "(charts/slice-outline 2)"))
+  (expect (has? (source pie) "(charts/hover-animation 0"))
+  (expect (has? (source bar) "(charts/bar-indicator 4)"))
+  (expect (has? (source bar) "(charts/hover-highlight 0"))
+  (expect (has? (source (change bar '(reset))) "(charts/bar-indicator 0)")))
+
+(test "Every preset renders at phone width, replays, edits and exports"
+  (for-each (fn [item]
+      (let* [s (change initial (list :choose (car item))) code (source s)
+          sample (change (change s '(replay)) '(frame .4))
+          table (export-data s :csv)
+          box (layout/bounds 0 0 320 615)]
+        (expect (> (string-length code) 180))
+        (expect (> (string-length table) 5))
+        (expect (bytevector? (screen/screenshot (workspace (change s '(tab data)) box box) 320 615 1 1 #f)))
+        (expect (bytevector? (screen/screenshot (preview sample) 320 214 1 1 #f)))
+        (when (standard? s)
+          (expect (> (string-length (output/svg (export-data s :svg) "Outfit")) 500))))) catalog))
+
+(test "Replays, streaming and the bounded worker window are independent"
+  (let* [sensor (change initial '(choose sensor)) live (change sensor '(sample))
+      next (change live '(page code)) frame (change (change initial '(loop)) '(frame .25))]
+    (expect (= 1 live.step))
+    (expect (not next.running))
+    (expect (and frame.looping (< 0 frame.progress 1)))
+    (expect (not (bench-run 5000 (fn [] #t))))
+    (let* [bench (change initial '(choose bench))
+        start (change bench '(benchmark)) data (bench-run 1000 (fn [] #f))
+        ready (change start (list :measured data))
+        stale (change (change start '(stop)) (list :measured data))]
+      (expect (not stale.result))
+      (expect (< 1 (length (car data)) 1000))
+      (expect (> (string-length (source ready)) 200))
+      (expect (bytevector? (screen/screenshot (preview ready) 640 325 1 1 #f))))))

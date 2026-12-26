@@ -4,6 +4,10 @@
 
 Explore nine [interactive guides](#interactive-guides), export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones, training volume, interval ranges, session statistics and training balance. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
+Open [Chart Studio](studio) to search 22 presets, edit values, replay a transition and copy the matching `main.moi`. Try **Pie** or **Bar** and adjust **Style → Hover & selection**.
+
+[![Chart Studio workspace](studio/tests/baselines/workspace.png)](studio)
+
 [![Sleep and recovery in Motion](gallery/tests/baselines/recovery.png)](gallery/activity/dashboard.moi)
 
 ## Install

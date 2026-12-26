@@ -1,0 +1,160 @@
+(library (lab plot)
+  (export
+    preview source export-data standard? dual?
+    bar? title-for share-data)
+  (import
+    (open lab/model)
+    moi/view
+    moi-charts:charts
+    moi-charts/output)
+
+  ;; A call carries the actual argument values and their printable spelling.
+  ;; The Code panel never evaluates user input or keeps a second chart template.
+  (defstruct Expr {.value .text})
+  (defn expression [v t] (Expr-new {.value v .text t}))
+  (defn value-of [x] (if (Expr? x) x.value x))
+  (defn spelling [x]
+    (cond
+      (when (Expr? x) => x.text)
+      (when (symbol? x) => (format ":~a" x))
+      (when (list? x) => (format "'~s" x))
+      (else => (format "~s" x))))
+  (def generating? (make-parameter #f))
+  (defn color [rgb] (if (generating?) (expression rgb (format "#x~6,'0x" rgb)) rgb))
+  (defn call [name proc & args]
+    (expression (apply proc (map value-of args))
+      (and (generating?) (string-append "(charts/" name
+          (apply string-append
+            (map (fn [x] (string-append (if (and (Expr? x) (> (string-length x.text) 14)) "\n      " " ")
+                  (spelling x))) args)) ")"))))
+  (defn bar? [s] (memq s.kind '(bar mixed horizontal)))
+  (defn dual? [s] (memq s.kind '(area line mixed bar radar stacked)))
+  (defn standard? [s] (not (memq s.kind '(stacked gauge))))
+  (defn title-for [s]
+    (if (and (eq? s.kind :bench) (not s.result)) "Sample trace" (description s.kind)))
+  (defn unit-name [s] (if (eq? s.kind :area) "k" ""))
+  (defn theme-of [s]
+    (let [unit (unit-name s)]
+      (call "palette" charts/palette (color (surface s)) (color (ink s)) (color (minor s))
+        (color (swatch s 0))
+        (expression (fn [n] (format "~a~a" n unit))
+          (if (string=? unit "") "number->string" "(fn [v] (format \"~ak\" v))")))))
+  (defn captions [s]
+    (map (fn [i] (label-at s i)) (iota (length s.values))))
+  (defn make-plot [s]
+    (def a (chart-values s s.values))
+    (def b (chart-values s s.other))
+    (def xs (iota (length a)))
+    (def c (swatch s 0))
+    (def d (swatch s 1))
+    (defn tint [v] (call "color" charts/color (color v)))
+    (defn fill [v] (call "gradient" charts/gradient (color (mix (surface s) v .48)) (color (surface s))))
+    (defn line [name data rgb]
+      (apply call "line-series" charts/line-series name data (tint rgb)
+        (call "curve" charts/curve s.curve)
+        (call "line-style" charts/line-style s.stroke)
+        (call "point-shape" charts/point-shape (if s.points :circle :none) 3)
+        (if (and s.fill (not (eq? s.kind :mixed))) (list (fill rgb)) '())))
+    (defn bars [name data rgb]
+      (apply call "bar-series" charts/bar-series name data (tint rgb)
+        (if s.fill (list (call "gradient" charts/gradient (color rgb)
+              (color (mix (surface s) rgb .46)))) '())))
+    (defn radar [name data rgb]
+      (apply call "radar" charts/radar name data (tint rgb)
+        (call "line-style" charts/line-style s.stroke)
+        (call "point-shape" charts/point-shape (if s.points :circle :none) 4)
+        (if s.fill (list (fill rgb)) '())))
+    (defn pair-up [first second]
+      (if s.second (list first second) (list first)))
+    (defn price [i close]
+      (let [open (if (zero? i) 18 (list-ref a (- i 1)))]
+        (list i open (+ (max open close) 5 (mod i 3)) (max 0 (- (min open close) 5)) close)))
+    (defn make-data []
+      (case s.kind
+        [(area line) (pair-up (line "Direct" a c) (line "Social" b d))]
+        [(bar) (pair-up (bars "Direct" a c) (bars "Social" b d))]
+        [(mixed) (pair-up (bars "Direct" a c) (line "Target" b d))]
+        [(horizontal) (list (call "orientation" charts/orientation :horizontal) (bars "Reach" a c))]
+        [(radar) (pair-up (radar "Direct" a c) (radar "Social" b d))]
+        [(pie doughnut polar)
+          (list (call "slice-colors" charts/slice-colors (cdr (list-ref palettes s.palette)))
+            (call (if (eq? s.kind :polar) "polar-area" (symbol->string s.kind))
+              (case s.kind [(pie) charts/pie] [(polar) charts/polar-area] [else charts/doughnut])
+              "Amount" a))]
+        [(bubble) (list (call "bubble-series" charts/bubble-series "Reach"
+              (map (fn [i v] (list i v (+ 5 (mod (* 31 (+ 1 i)) 16)))) xs a) (tint c)))]
+        [(scatter) (list (call "scatter-series" charts/scatter-series "Pace" (map list xs a)
+              (tint c) (call "point-shape" charts/point-shape :circle 6)))]
+        [(histogram) (list (call "histogram" charts/histogram "Count" a 10 (tint c)))]
+        [(box) (list (call "box-plot" charts/box-plot "Days"
+              (map (fn [i v] (list i (max 0 (- v 21)) (max 0 (- v 9)) v (+ v 8) (+ v 23))) xs a) (tint c)))]
+        [(waterfall) (list (call "waterfall" charts/waterfall "Change"
+              (map (fn [v] (- v 50)) a) (tint c)))]
+        [(candle market) (list (call "candlesticks" charts/candlesticks "Price" (map price xs a) (tint c)))]
+        [(ohlc) (list (call "ohlc" charts/ohlc "Price" (map price xs a) (tint c)))]
+        [(sensor) (list (line "Volts" (map (fn [i v] (list (+ s.step i) v)) xs a) c))]
+        [(bench) (list (line "Signal" (if s.result (car s.result) a) c))]
+        [(heatmap)
+          (list (call "heatmap" charts/heatmap "Hits"
+              (map (fn [r] (list-head (list-tail a (* 7 r)) 7)) (iota 5)) (tint c)
+              (call "matrix-labels" charts/matrix-labels (list-head (captions s) 7)
+                '("6 am" "9 am" "Noon" "3 pm" "6 pm"))))]))
+    (defn clauses []
+      (append
+        (list (call "title" charts/title (title-for s))
+          (call "chart-theme" charts/chart-theme (theme-of s))
+          (call "grid-lines" charts/grid-lines (if s.grid :y :none) (color (line-color s)))
+          (call "tick-style" charts/tick-style 12)
+          (call "tooltip" charts/tooltip (if s.readout
+              (if (and (dual? s) s.second) :shared :nearest) :none)))
+        (if (eq? s.kind :bench)
+          (list (call "x-axis" charts/x-axis
+              (call "linear-scale" charts/linear-scale 3
+                (expression (fn [x] (number->string (exact (round x))))
+                  "(fn [x] (number->string (exact (round x))))")))) '())
+        (if (memq s.kind '(area line mixed bar horizontal radar pie doughnut polar waterfall))
+          (list (call "labels" charts/labels (captions s))) '())
+        (if (or (bar? s) (sector? s))
+          (list (call "hover-animation" charts/hover-animation (/ s.fade 1000.0))
+            (call "hover-highlight" charts/hover-highlight (/ s.glow 100.0))) '())
+        (if (sector? s)
+          (list (call "slice-gap" charts/slice-gap s.gap)
+            (call "slice-expand" charts/slice-expand s.lift)
+            (call "slice-outline" charts/slice-outline s.ring)) '())
+        (if (bar? s) (list (call "bar-indicator" charts/bar-indicator s.stripe)) '())
+        (make-data)))
+    (case s.kind
+      [(gauge) (call "gauge" charts/gauge :plot "Storage" (car a) 100 (theme-of s))]
+      [(stacked)
+        (let* [one (call "layer" charts/layer "Rail" (color c) a)
+            two (call "layer" charts/layer "Bike" (color d) b)]
+          (call "stacked-bars" charts/stacked-bars :plot "Trips" (captions s)
+            (expression (list one.value two.value) (and (generating?) (format "(list ~a\n        ~a)" one.text two.text)))
+            (expression s.index "(cdr choice)") (expression (fn [i] (list :pick "Rail" i)) "(fn [i] (list :pick \"Rail\" i))") (theme-of s)))]
+      [else
+        (let [parts (clauses)]
+          (expression
+            (apply charts/prepare
+              (charts/selection s.selected s.index (fn [name i] (list :pick name i))) (map value-of parts))
+            (and (generating?) (string-append "(charts/chart :plot"
+                (apply string-append (map (fn [x] (string-append "\n    " x.text)) parts))
+                "\n    (charts/selection (car choice) (cdr choice)\n      (fn [name i] (list :pick name i))))"))))]))
+  (defview preview [s]
+    (let [expr (make-plot s)] (if (standard? s) (charts/chart :plot expr.value) expr.value)))
+  (defn source [s]
+    (let [expr (parameterize ([generating? #t]) (make-plot s))]
+      (format "(import\n  moi/view\n  moi-charts:charts)\n\n(defevent update [choice event]\n  (on :pick [name i] => (cons name i))\n  (else => choice))\n\n(defview plot [choice]\n  ~a)\n\n(view/run (cons ~s ~s) update plot)\n"
+        expr.text s.selected s.index)))
+  (defn share-data [s] (string-append "; Chart Studio · moi-charts 1.1.0\n" (source s)))
+  (defn export-data [s kind]
+    (let [expr (make-plot s)]
+      (case kind
+        [(moi) (source s)]
+        [(csv)
+          (case s.kind
+            [(gauge) (format "Used,Capacity\n~a,100\n" (car s.values))]
+            [(stacked) (apply string-append "Day,Rail,Bike\n"
+                (map (fn [day x y] (format "~a,~a,~a\n" day x y)) (captions s) s.values s.other))]
+            [else (output/csv (charts/rows expr.value))])]
+        [else (charts/snapshot expr.value 1200 700 :ltr)])))
+)

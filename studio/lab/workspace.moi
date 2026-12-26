@@ -1,0 +1,211 @@
+(library (lab workspace)
+  (export workspace)
+  (import
+    (open lab/model)
+    (open lab/paint)
+    (open lab/plot)
+    (open lab/inspector)
+    moi/view
+    moi/layout
+    moi/canvas
+    moi/theme
+    moi/system)
+
+  (defview banner [s w big]
+    (let* [expanded (>= w 590) h (if big 72 56) center (* h .5)
+        margin (if big 24 12) edge (- w margin)
+        export-x (- edge (if expanded 116 44)) code-x (- export-x (if expanded 109 48))]
+      (view/stack :banner :start :start
+        (at 0 0 w h (art :paper (fn [a b] (rect 0 0 a b 0 (surface s)) (rect 0 (- b 1) a 1 0 (line-color s)))))
+        (at margin (- center 17.5) (min 159 (- code-x 50 margin)) 35 (logo s))
+        (at (- code-x 50) (- center 22) 44 44 (button s :theme (if s.night "Light mode" "Dark mode") '(mode)
+            (if s.night :sun :moon) :icon))
+        (at code-x (- center 22) (if expanded 99 44) 44
+          (button s :code "Code" '(page code) :code (if expanded :plain :icon)))
+        (at export-x (- center 22) (if expanded 116 44) 44
+          (if expanded (button s :export "Export" '(page export) :export :primary)
+            (view/paint-local [tree node width height] (view/button :export "Export" '(page export))
+              (rect 0 0 44 44 13 (if (eq? :pressed (view/interaction tree node)) #x5331d4 #x6947e9))
+              (icon :export 22 22 #xffffff)))))))
+  (defview search [s]
+    (view/field :search "Find a chart" s.query (fn [q] (list :search q))))
+  (defview rail [s w h]
+    (let* [items (choices s) height (- h 171) count (length items)]
+      (view/stack :rail :start :start
+        (at 0 0 w h (art :bg (fn [a b] (rect 0 0 a b 0 (surface s)) (rect (- a 1) 0 1 b 0 (line-color s)))))
+        (at 16 21 (- w 32) 44 (search s))
+        (at 24 77 (- w 48) 32 (text :count (format "CHARTS    ~a" count) 12 (minor s) #t))
+        (at 0 116 w height
+          (view/scroll-view (if (equal? s.query "") :catalog :results)
+            (view/size w (max height (* count 43))
+              (if (null? items) (text :none "    No charts found" 15 (minor s) #f)
+                (stack :items (map (fn [entry i] (at 12 (* i 43) (- w 24) 41 (tile s (car entry) #t)))
+                    items (iota count)))))))
+        (at 24 (- h 45) (- w 36) 34 (text :version "moi-charts   1.1.0" 13 (minor s) #f)))))
+  (defview preview-card [s w h]
+    (let* [pad (if (> w 440) 15 6) has-two (and (dual? s) (or s.second (eq? s.kind :stacked)))]
+      (view/stack :preview :start :start
+        (at 0 0 w h (card s :frame 21))
+        (at pad 10 (- w pad pad) (- h (if (< h 248) 21 63)) (preview s))
+        (if (< h 248) (view/spacer :footer)
+          (at 0 (- h 48) w 40 (art :legend (fn [width height]
+                (let* [x (if has-two (- (* .5 width) 78) (* .5 width)) y 18]
+                  (if has-two
+                    (begin
+                      (disk x y 5 (swatch s 0))
+                      (word (+ x 13) y 14 (if (eq? s.kind :stacked) "Rail" "Direct") bold (ink s) 0)
+                      (disk (+ x 92) y 5 (swatch s 1))
+                      (word (+ x 105) y 14 (case s.kind [(stacked) "Bike"] [(mixed) "Target"] [else "Social"]) bold (ink s) 0))
+                    (word x y 14
+                      (cond
+                        (when (live? s) => (format "Simulated   /   ~a samples" (+ 12 s.step)))
+                        (when (eq? s.kind :bench) => (if s.result (format "~a readings" s.size) "Run a test to plot the trace"))
+                        (when (eq? s.kind :gauge) => "Change storage in Data")
+                        (when (sector? s) => "Select a slice to inspect")
+                        (else => "Select a value to inspect")) regular (minor s) .5))))))))))
+  (defview tools [s w big]
+    (let* [slim (< w 460) width (if slim 44 106) run (live? s) bench (eq? s.kind :bench)]
+      (view/stack :tools :start :start
+        (at 0 0 (min (- w width width 12) 230) 44
+          (if big
+            (text :type (title s.kind) (if slim 23 28) (ink s) #t)
+            (button s :browse (if (and (>= w 265) (< (string-length (title s.kind)) 9))
+                (string-append "Gallery   /   " (title s.kind)) (title s.kind)) '(page gallery) :gallery :soft)))
+        (at (- w width width 6) 0 width 44
+          (if bench (view/spacer :skip) (shuffle-control s slim)))
+        (at (- w width) 0 width 44
+          (cond
+            (when run => (button s :run (if s.running "Pause" "Play") '(run)
+                (if s.running :pause :play) (if slim :hot :soft)))
+            (when bench => (button s :inspect "Test" '(tab data) #f :soft))
+            (when (system/reduced-motion?) => (view/spacer :skip-replay))
+            (else => (button s :replay "Replay" '(replay) :play (if slim :hot :soft))))))))
+  (def favorites '(pie bar radar candle heatmap bubble doughnut mixed sensor bench horizontal polar
+    line histogram ohlc waterfall market box gauge stacked scatter area))
+  (defview explore [s w h]
+    (let* [n (if (> w 610) 4 3) unit (/ (+ w 12) n)]
+      (stack :explore
+        (append
+          (list
+            (at 0 0 (- w 200) 44 (text :heading "Explore" 21 (ink s) #t))
+            (at (- w 200) 0 100 44 (button s :browse "View all" '(page gallery) :gallery :plain))
+            (at (- w 92) 0 44 44 (button s :prev "Previous charts" (list :more (- n)) :left :solid))
+            (at (- w 44) 0 44 44 (button s :next "Next charts" (list :more n) :right :solid)))
+          (map (fn [i] (at (* unit i) 56 (- unit 12) (- h 56)
+                (tile s (list-ref favorites (mod (+ s.offset i) (length favorites))) #f))) (iota n))))))
+  (defview desktop [s w h]
+    (let* [side (if (>= w 1160) 214 186) panel (min 336 (max 282 (* w .245))) pad (if (< w 1140) 16 26)
+        width (- w side panel (* 3 pad)) lower (min 209 (max 158 (* .275 h)))
+        chart-height (max 322 (- h lower 132)) content (+ chart-height lower 130)]
+      (view/stack :work :start :start
+        (at 0 0 side h (rail s side h))
+        (at (+ side pad) 0 width h
+          (view/scroll-view :middle (view/size width content
+              (view/stack :body :start :start
+                (at 0 20 width 44 (tools s width #t))
+                (at 0 82 width chart-height (preview-card s width chart-height))
+                (at 0 (+ chart-height 104) width lower (explore s width lower))))))
+        (at (- w panel pad) 22 panel (- h 44) (inspector s panel (- h 44) #t)))))
+  (defview mobile [s w h]
+    (let* [margin (if (< w 340) 6 12) width (min 660 (- w margin margin)) x (* .5 (- w width))
+        height (max 206 (min 395 (- h 304) (* h .47))) panel (max 215 (- h 86 height))
+        content (+ height panel 86)]
+      (if (and (>= w 580) (< h 456))
+        (let [left (- w 284)]
+          (view/stack :landscape :start :start
+            (at 8 3 left 44 (tools s left #f))
+            (at 8 50 left (- h 56) (preview-card s left (- h 56)))
+            (at (+ left 16) 6 260 (- h 12) (inspector s 260 (- h 12) #f))))
+        (view/scroll-view :phone
+          (view/size w content
+            (view/stack :phone-body :start :start
+              (at x 8 width 44 (tools s width #f))
+              (at x 60 width height (preview-card s width height))
+              (at x (+ height 72) width panel (inspector s width panel #f))))))))
+  (defview gallery [s w h]
+    (let* [items (choices s) count (length items)
+        compact (and (< w 500) (not (string=? s.query "")))
+        cols (if compact 1 (max 2 (floor (/ (+ w 12) 170))))
+        span (/ (+ w 12) cols) step (if compact 54 152)
+        height (- h 58) content (* step (ceiling (/ count cols)))]
+      (view/stack :gallery :start :start
+        (at 0 0 w 44 (search s))
+        (at 0 58 w height (view/scroll-view (if (string=? s.query "") :all :filtered)
+            (view/size w (max height content)
+              (if (null? items) (text :none "No charts found" 16 (minor s) #f)
+                (stack :grid
+                  (map (fn [entry i] (at (* (mod i cols) span) (* (div i cols) step) (- span 12) (if compact 50 140)
+                        (tile s (car entry) compact))) items (iota count))))))))))
+  (defn wrap-lines [str max-len]
+    (let loop [a 0 b 0 cut 0 rows '()]
+      (cond
+        (when (= b (string-length str)) => (reverse (cons (substring str a b) rows)))
+        (when (char=? (string-ref str b) #\newline) => (loop (+ b 1) (+ b 1) 0 (cons (substring str a b) rows)))
+        (when (= (- b a) max-len)
+          => (let [end (if (> cut (+ a 8)) cut b)] (loop end end 0 (cons (substring str a end) rows))))
+        (else => (loop a (+ b 1) (if (char=? (string-ref str b) #\space) (+ 1 b) cut) rows)))))
+  (defview code [s w h]
+    (let* [lines (wrap-lines (source s) (max 16 (exact (floor (/ (- w 45) 8.5)))))
+        height (- h 106) panel (max height (+ 34 (* 23 (length lines)))) unit (/ (- w 16) 3)]
+      (view/stack :snippet :start :start
+        (at 0 0 unit 44 (button s :copy "Copy" '(copy) #f :primary))
+        (at (+ unit 8) 0 unit 44 (button s :save "Save .moi" '(save moi) #f :solid))
+        (at (+ unit unit 16) 0 unit 44 (button s :share "Share" '(share) #f :solid))
+        (at 0 50 w 38 (text :notice (or s.notice "main.moi    /    moi-charts 1.1.0") 15 (minor s) #t))
+        (at 0 94 w height
+          (view/scroll-view :source
+            (view/size w panel (art :code-text (fn [a b]
+                  (rect 0 0 a b 16 #x202035)
+                  (for-each (fn [line i] (unless (string=? line "")
+                        (word 16 (+ 24 (* i 23)) 15 line regular
+                          (if (char=? (string-ref line 0) #\() #xb5a6ff #xedeafc) 0)))
+                    lines (iota (length lines)))))))))))
+  (defview export-panel [s w h]
+    (let [items (append (if (standard? s) '((png "PNG image" "1200 × 700") (svg "SVG vector" "Scalable")) '())
+          '((csv "CSV table" "Plotted rows") (moi "moi source" "main.moi")))]
+      (view/scroll-view :files
+        (view/size w (max h (+ 68 (* 83 (length items))))
+          (stack :formats
+            (cons (at 0 0 w 40 (text :notice (or s.notice (title-for s)) 17 (minor s) #t))
+              (map (fn [item i]
+                  (at 0 (+ 50 (* i 83)) w 71
+                    (button s (car item) (string-append (cadr item) "    /    " (caddr item)) (list :save (car item)) :export :solid)))
+                items (iota (length items)))))))))
+  (defview secondary [s w h]
+    (let* [width (min (- w 28) (case s.page [(export) 520] [(code) 840] [else 1040]))
+        x (* .5 (- w width)) inner (- h 86)]
+      (view/stack s.page :start :start
+        (at x 12 99 44 (button s :back "Back" '(page work) :left :soft))
+        (at (+ x 114) 12 (- width 114) 44 (text :title
+            (case s.page [(gallery) "Chart gallery"] [(code) "Source code"] [else "Export"]) 22 (ink s) #t))
+        (at x 72 width inner
+          (case s.page [(gallery) (gallery s width inner)] [(code) (code s width inner)] [else (export-panel s width inner)])))))
+  (def family (theme/font-family regular "fonts/Outfit_500Medium.ttf" bold #f))
+  (defn style [s]
+    (theme/scale-text
+      (theme/derive (if s.night theme/night theme/day)
+        (list :font :family family)
+        (list :color :control (wash s))
+        (list :color :hover (tint s))
+        (list :color :outline (mix (surface s) (minor s) .28))
+        (list :color :accent (accent s))
+        (list :color :focus (accent s))
+        (list :color :text (ink s))
+        (list :color :muted (minor s))
+        '(type body 15)) (system/text-scale)))
+  (defview workspace [s viewport safe]
+    (let* [w (layout/width safe) h (layout/height safe) big (and (>= w 990) (>= h 515))
+        top (if big 72 56) height (max 196 (- h top))]
+      (view/on-back (and (not (eq? s.page :work)) '(page work))
+        (view/stack :root :start :start
+          (art :base (fn [width total] (rect 0 0 width total 0 (wash s))
+              (rect 0 0 width (+ top (layout/y safe)) 0 (surface s))))
+          (at (layout/x safe) (layout/y safe) w h
+            (view/themed (style s)
+              (view/stack :page :start :start
+                (at 0 0 w top (banner s w big))
+                (at 0 top w height
+                  (if (eq? s.page :work)
+                    (if big (desktop s w height) (mobile s w height))
+                    (secondary s w height))))))))))
+)

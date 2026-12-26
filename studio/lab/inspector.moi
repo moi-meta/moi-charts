@@ -1,0 +1,121 @@
+(library (lab inspector)
+  (export inspector shuffle-control)
+  (import
+    (open lab/model)
+    (open lab/paint)
+    (open lab/plot)
+    moi/view
+    moi/canvas
+    moi/system)
+
+  (defview shuffle-control [s slim]
+    (button s :shuffle "Shuffle" '(shuffle) :shuffle (if slim :icon :plain)))
+  (defview palette-item [s i]
+    (view/paint-local [tree node w h]
+      (view/button (list-ref '(iris lagoon sorbet cobalt berry) i) (car (list-ref palettes i)) (list :palette i))
+      (let* [x (* w .5) y (* h .5) colors (cdr (list-ref palettes i)) r (min 16 (- x 6))]
+        (when (or (= i s.palette) (memq (view/interaction tree node) '(focus hover pressed)))
+          (disk x y (+ r 4) (if (= i s.palette) (accent s) (minor s)))
+          (disk x y (+ r 2) (surface s)))
+        (disk x y r (car colors))
+        (canvas/arc x y (* .5 r) -.78 1.57 r (cadr colors) :butt)
+        (canvas/arc x y (* .5 r) 1.57 2.36 r (caddr colors) :butt))))
+  (defview palette [s w]
+    (stack :palettes
+      (map (fn [i] (at (* i .2 w) 0 (* .2 w) 48 (palette-item s i))) (iota 5))))
+  (defview value-row [s w i v]
+    (let* [key (string->symbol (format "input-~a-~a" s.edit i))
+        label (label-at s i)
+        invalid (and (pair? s.draft) (= i (car s.draft)))
+        input (if invalid (cdr s.draft) (number->string v))]
+      (view/stack key :start :start
+        (at 0 0 (- w 104) 43 (text :row label 15 (if invalid #xe64442 (ink s)) #f))
+        (at (- w 98) 0 98 43
+          (view/input-mode :number (view/field key label input (fn [str] (list :value i str))))))))
+  (defview inspector [s width height desktop]
+    (def pad (if desktop 20 14))
+    (def w (- width (* 2 pad)))
+    (defn row [h item] (cons h item))
+    (defn label [key str] (row 33 (text key str 14 (minor s) #t)))
+    (defn note [key str] (row 30 (text key str 14 (minor s) #f)))
+    (defn option [key name on?] (row 43 (toggle s key name on?)))
+    (defn adjust [key name v low top step unit] (row 66 (slider s key name v low top step unit w)))
+    (defn select [key xs v] (row 55 (segment s key w xs v key)))
+    (defn action [key name msg glyph] (row 46 (button s key name msg glyph :soft)))
+    (defn style []
+      (list
+        (label :pal (string-append "Palette   /   " (car (list-ref palettes s.palette))))
+        (row 58 (palette s w))
+        (and (curves? s) (label :path "Line shape"))
+        (and (curves? s) (select :curve '((smooth "Smooth" monotone) (straight "Linear" linear) (step "Step" stepped)) s.curve))
+        (and (or (curves? s) (eq? s.kind :radar)) (adjust :stroke "Line width" s.stroke 1 6 1 " px"))
+        (and (sector? s) (adjust :gap "Slice gap" s.gap 0 16 1 " px"))
+        (and (sector? s) (adjust :ring "Slice outline" s.ring 0 8 1 " px"))
+        (and (memq s.kind '(line area radar bar horizontal sensor bench)) (option :fill "Gradient fill" s.fill))
+        (and (or (curves? s) (eq? s.kind :radar)) (option :points "Show points" s.points))
+        (and (standard? s) (not (or (radial? s) (memq s.kind '(heatmap horizontal))))
+          (option :grid "Grid lines" s.grid))
+        (and (standard? s) (dual? s) (option :second "Second series" s.second))
+        (and (standard? s) (option :readout "Value readout" s.readout))
+        (and (or (sector? s) (bar? s)) (label :hover "Hover & selection"))
+        (and (or (sector? s) (bar? s)) (adjust :fade "Transition" s.fade 0 500 10 " ms"))
+        (and (or (sector? s) (bar? s)) (adjust :glow "Highlight" s.glow 0 100 1 "%"))
+        (and (bar? s) (adjust :stripe "Bar indicator" s.stripe 0 12 1 " px"))
+        (and (sector? s) (adjust :lift "Expansion" s.lift 0 24 1 " px"))))
+    (defn benchmark []
+      (list
+        (label :batch "Synthetic readings")
+        (and (not s.busy) (select :size '((k "1K" 1000) (large "100K" 100000) (million "1M" 1000000)) s.size))
+        (if s.busy (action :stop "Stop benchmark" '(stop) #f)
+          (action :benchmark "Run benchmark" '(benchmark) :play))
+        (and s.busy (note :wait "Preparing trace…"))
+        (and s.result (label :index (string-append "Index   " (elapsed-name (cadr s.result)))))
+        (and s.result (label :window (string-append "Window   " (elapsed-name (caddr s.result)))))
+        (and s.result (note :returned (format "~a points displayed" (length (car s.result)))))
+        (note :info "Timings exclude rendering.")
+        (and s.notice (note :warning s.notice))))
+    (defn data []
+      (if (eq? s.kind :bench) (benchmark)
+        (append (list
+            (and (dual? s) (or s.second (eq? s.kind :stacked))
+              (select :edit (case s.kind
+                  [(mixed) '((first "Direct" 0) (second "Target" 1))]
+                  [(stacked) '((first "Rail" 0) (second "Bike" 1))]
+                  [else '((first "Direct" 0) (second "Social" 1))]) s.edit))
+            (note :limit (if (pair? s.draft) "Enter a whole number from 1 to 100." "Sample values   /   1 to 100")))
+          (map (fn [v i] (row 52 (value-row s w i v))) (focused-values s) (iota (length (focused-values s)))))))
+    (defn playback []
+      (if (system/reduced-motion?)
+        (list (label :disabled "Reduced motion is on"))
+        (list
+          (label :timing "Replay speed")
+          (select :speed '((slow "0.5×" 1/2) (normal "1×" 1) (fast "2×" 2)) s.speed)
+          (label :easing "Easing")
+          (select :ease '((smooth "Smooth" smooth) (out "Out" out) (linear "Linear" linear)) s.easing)
+          (option :loop "Loop replay" s.looping)
+          (action :restart "Replay entrance" '(replay) :replay))))
+    (let* [top (if desktop 111 64) tabs (if desktop w (- w 46)) h (max 80 (- height top 7))
+        rows (filter (fn [entry] entry)
+          (case s.tab [(style) (style)] [(data) (data)] [else (playback)]))
+        content (max h (+ 24 (apply + (map car rows))))
+        scroll-key (string->symbol (format "~a-~a" s.kind s.tab))]
+      (view/stack :inspector :start :start
+        (at 0 0 width height (card s :frame 19))
+        (if desktop (at 20 9 (- w 76) 42 (text :heading "Inspector" 20 (ink s) #t)) (view/spacer :heading))
+        (if desktop
+          (at (- width 84) 10 72 38 (button s :reset "Reset" '(reset) #f :plain))
+          (at (- width 54) 10 44 44 (button s :reset "Reset" '(reset) :replay :icon)))
+        (at pad (if desktop 58 10) tabs 44 (segment s :sections tabs
+            (if (eq? s.kind :bench)
+              '((style "Style" style) (data "Test" data))
+              '((style "Style" style) (data "Data" data) (motion "Motion" motion))) s.tab :tab))
+        (at 0 top width h
+          (view/scroll-view scroll-key
+            (view/size width content
+              (stack :form
+                (let place [items rows y 0]
+                  (if (null? items) '()
+                    (let [n (caar items)]
+                      (cons (at pad y w (if (= n 46) 42 n) (cdar items))
+                        (place (cdr items) (+ y n)))))))))))))
+)
