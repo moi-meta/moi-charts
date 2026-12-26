@@ -533,7 +533,7 @@
       [(1)
         (report-chart s :primary "Weekly profile"
           (list (charts/radar "Now" '(88 67 72 76 81 65) (charts/color (mint s)) (charts/point-shape :diamond 5))
-            (charts/radar "Last" '(74 64 58 79 60 59) (charts/color (blue s)) (charts/line-style 2 6 5))
+            (charts/radar "Last" '(74 64 58 79 60 59) (charts/color (blue s)) (charts/line-style 2 6 5 -2))
             (charts/y-axis :left (charts/axis 0 100 4 number->string))
             (charts/labels '("Stamina" "Speed" "Power" "Balance" "Agility" "Mobility"))))]
       [(2)
