@@ -1,0 +1,41 @@
+(import
+  (open moi/test)
+  moi/layout
+  moi/canvas
+  moi/view
+  moi/test/screen)
+
+;; Run in Motion's screenshot host to rebuild the fixed-size glyph masks.
+;; One 32 by 40 cell per character. The first byte is its measured advance.
+(def font "fonts/Outfit_500Medium.ttf")
+(def chars (append (map (fn [i] (+ i 32)) (iota 95)) (map (fn [i] (+ i 160)) (iota 96)) '(8230 8211 8212 8722 8226 8217 8594)))
+(def advances (make-bytevector (length chars) 0))
+(defview atlas []
+  (view/paint-local [tree node w h] (view/spacer :atlas)
+    (canvas/rectangle (layout/bounds 0 0 w h) 0)
+    (for-each
+      (fn [code i]
+        (let* [s (string (integer->char code))
+               b (canvas/measure-text 24 s font :medium)]
+          (bytevector-u8-set! advances i (min 32 (exact (ceiling (layout/width b)))))
+          (canvas/label (* 32 (mod i 16))
+            (+ (* 40 (div i 16)) (round (- 20 (* .5 (layout/height b)))))
+            24 #xffffff s font :medium)))
+      chars (iota (length chars)))))
+
+(test "Generate export glyph masks"
+  (def rgba (screen/screenshot (atlas) 512 520 1 0 #f))
+  (def out (make-bytevector (* 1281 (length chars))))
+  (for-each
+    (fn [i]
+      (bytevector-u8-set! out (* 1281 i) (bytevector-u8-ref advances i))
+      (for-each
+        (fn [j]
+          (bytevector-u8-set! out (+ 1 j (* 1281 i))
+            (bytevector-u8-ref rgba
+              (* 4 (+ (* 32 (mod i 16)) (mod j 32)
+                      (* 512 (+ (div j 32) (* 40 (div i 16)))))))))
+        (iota 1280)))
+    (iota (length chars)))
+  (call-with-port (open-file-output-port (getenv "CHARTS_MASKS") (file-options no-fail))
+    (fn [port] (put-bytevector port out))))

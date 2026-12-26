@@ -1032,7 +1032,7 @@
           },
           "clauses": {
             "type": "chart clauses",
-            "description": "Series and chart options in any order."
+            "description": "Series and chart options in any order, or one prepared chart."
           }
         },
         "since": "0.6.0"
@@ -1789,6 +1789,322 @@
           }
         },
         "since": "0.7.0"
+      },
+      "prepare": {
+        "summary": "Validate chart clauses and keep their layout data for reuse. Pass the result directly to chart, inspect-sample or snapshot.",
+        "returns": "An immutable prepared chart.",
+        "example": "(@ (%line-series \"Power\" '(160 175)))",
+        "signatures": [
+          [
+            "clauses ..."
+          ]
+        ],
+        "parameters": {
+          "clauses": {
+            "type": "chart clauses",
+            "description": "At least one series and optional chart settings."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "inspect-sample": {
+        "summary": "Read the selected visible sample. The first visible stop is the default.",
+        "returns": "A list of series name, zero-based index, raw point and accessible description, or #f.",
+        "example": "(@ report)",
+        "signatures": [
+          [
+            "sc"
+          ]
+        ],
+        "parameters": {
+          "sc": {
+            "type": "prepared chart",
+            "description": "Result of prepare, including visibility and the current data window."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "select-sample": {
+        "summary": "Move selection without dispatching a message. Reject a hidden or out-of-window index.",
+        "returns": "A prepared chart sharing the original data.",
+        "example": "(@ report \"Power\" 1)",
+        "signatures": [
+          [
+            "sc",
+            "name",
+            "index"
+          ]
+        ],
+        "parameters": {
+          "sc": {
+            "type": "prepared chart",
+            "description": "Result of prepare, including visibility and the current data window."
+          },
+          "name": {
+            "type": "string",
+            "description": "Series name, including for sector charts."
+          },
+          "index": {
+            "type": "integer",
+            "description": "Original zero-based sample index."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "locate": {
+        "summary": "Test a plot-local point against settled chart geometry, with no transient animation.",
+        "returns": "The same sample details as inspect-sample, or #f for a miss.",
+        "example": "(@ report 360 264 :ltr 180 140)",
+        "signatures": [
+          [
+            "sc",
+            "width",
+            "height",
+            "direction",
+            "x",
+            "y"
+          ]
+        ],
+        "parameters": {
+          "sc": {
+            "type": "prepared chart",
+            "description": "Result of prepare, including visibility and the current data window."
+          },
+          "width": {
+            "type": "number",
+            "description": "Plot width in local units, excluding the legend."
+          },
+          "height": {
+            "type": "number",
+            "description": "Plot height excluding legend rows and the tooltip view."
+          },
+          "direction": {
+            "type": "symbol",
+            "description": "Use :ltr or :rtl to match the chart."
+          },
+          "x": {
+            "type": "number",
+            "description": "Local X coordinate."
+          },
+          "y": {
+            "type": "number",
+            "description": "Local Y coordinate."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "rows": {
+        "summary": "Read raw source values in declaration order, even for hidden or clipped samples.",
+        "returns": "Rows for output/csv with name, source index, category, X, Y and radius.",
+        "example": "(@ report)",
+        "signatures": [
+          [
+            "sc"
+          ]
+        ],
+        "parameters": {
+          "sc": {
+            "type": "prepared chart",
+            "description": "Result of prepare, including visibility and the current data window."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "snapshot": {
+        "summary": "Capture the settled plot on the UI thread after fonts are available. Excludes view controls, hover, legend and external tooltips.",
+        "returns": "Portable commands for output/svg or output/png.",
+        "example": "(@ report 640 360 :ltr)",
+        "signatures": [
+          [
+            "sc",
+            "width",
+            "height",
+            "direction"
+          ]
+        ],
+        "parameters": {
+          "sc": {
+            "type": "prepared chart",
+            "description": "Result of prepare, including visibility and the current data window."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Output width from 1 to 16384."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Output height from 1 to 16384."
+          },
+          "direction": {
+            "type": "symbol",
+            "description": "Use :ltr or :rtl to match the chart."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "custom-scale": {
+        "summary": "Project a fixed Cartesian axis through a strictly increasing transform. Ticks and input remain in raw units.",
+        "returns": "A scale for x-axis or y-axis.",
+        "example": "(@ (%axis 0 100 4 number->string) sqrt)",
+        "signatures": [
+          [
+            "fixed",
+            "transform"
+          ]
+        ],
+        "parameters": {
+          "fixed": {
+            "type": "axis",
+            "description": "Finite fixed domain with intervals and formatter."
+          },
+          "transform": {
+            "type": "procedure",
+            "description": "One raw number to a finite, strictly increasing coordinate."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "data-labels": {
+        "summary": "Format individual marks in Cartesian series. Return #f to skip a crowded label.",
+        "returns": "A series option.",
+        "example": "(@ (fn [i x y] (and (= i 0) (number->string y))))",
+        "signatures": [
+          [
+            "format"
+          ]
+        ],
+        "parameters": {
+          "format": {
+            "type": "procedure",
+            "description": "Source index, raw X and raw Y to a short string or #f."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "renderer": {
+        "summary": "Replace point painting on a line, scatter or bubble series while keeping its hit geometry and keyboard stops.",
+        "returns": "A series option that works in exports.",
+        "example": "(@ (fn [i x y active?] (list (list :dot x y (if active? 7 4) #x60c7ff))))",
+        "signatures": [
+          [
+            "draw"
+          ]
+        ],
+        "parameters": {
+          "draw": {
+            "type": "procedure",
+            "description": "Index, local X, local Y and selected flag to a list of portable drawing commands."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "interaction": {
+        "summary": "Score eligible marks for pointer and tap inspection. Keyboard stops keep their source order. The smallest score wins.",
+        "returns": "A chart option.",
+        "example": "(@ (fn [name i dx dy score] (abs dx)))",
+        "signatures": [
+          [
+            "score"
+          ]
+        ],
+        "parameters": {
+          "score": {
+            "type": "procedure",
+            "description": "Series name, index, local dx, dy and default score to a nonnegative distance or #f."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "drawing": {
+        "summary": "Place portable lines, dots, boxes and labels around the marks on a vertical Cartesian plot. The hooks also run on export.",
+        "returns": "A chart option.",
+        "example": "(@ :overlay (fn [px py left top right bottom] (list (list :line left (py 80) right (py 80) 1 #x82abff))))",
+        "signatures": [
+          [
+            "phase",
+            "draw"
+          ]
+        ],
+        "parameters": {
+          "phase": {
+            "type": "symbol",
+            "description": "Choose :underlay or :overlay."
+          },
+          "draw": {
+            "type": "procedure",
+            "description": "Receives X and left Y projections followed by the four plot edges. Return a command list."
+          }
+        },
+        "since": "0.8.0"
+      }
+    },
+    "moi-charts/output": {
+      "svg": {
+        "summary": "Write standalone SVG with editable, escaped text, nested clips and gradients.",
+        "returns": "A Unicode XML string.",
+        "example": "(@ image \"Outfit\")",
+        "signatures": [
+          [
+            "frame"
+          ],
+          [
+            "frame",
+            "family"
+          ]
+        ],
+        "parameters": {
+          "frame": {
+            "type": "snapshot",
+            "description": "Result of charts/snapshot."
+          },
+          "family": {
+            "type": "string",
+            "description": "Optional SVG font family. Defaults to sans-serif."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "png": {
+        "summary": "Rasterize a plot up to two megapixels as RGBA PNG. Use a custom text mask for scripts outside the bundled Latin atlas.",
+        "returns": "A PNG bytevector.",
+        "example": "(@ image)",
+        "signatures": [
+          [
+            "frame"
+          ],
+          [
+            "frame",
+            "rasterize"
+          ]
+        ],
+        "parameters": {
+          "frame": {
+            "type": "snapshot",
+            "description": "Result of charts/snapshot."
+          },
+          "rasterize": {
+            "type": "procedure",
+            "description": "Optional callback from text, size and weight to a list of width, height and packed alpha8 mask."
+          }
+        },
+        "since": "0.8.0"
+      },
+      "csv": {
+        "summary": "Encode every raw sample using quoted strings, escaped quotes and CRLF records. Exact fractions retain their Scheme notation.",
+        "returns": "A Unicode string with a header row.",
+        "example": "(@ (charts/rows report))",
+        "signatures": [
+          [
+            "rows"
+          ]
+        ],
+        "parameters": {
+          "rows": {
+            "type": "list",
+            "description": "Rows returned by charts/rows."
+          }
+        },
+        "since": "0.8.0"
       }
     }
   }

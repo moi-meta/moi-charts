@@ -1,8 +1,8 @@
 # moi-charts
 
-**0.7.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.7.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.7.0) · [Release notes](CHANGELOG.md)
+**0.8.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.8.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.8.0) · [Release notes](CHANGELOG.md)
 
-Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones and training volume. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
+Export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones and training volume. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
 [![Sleep and recovery in Motion](gallery/tests/baselines/recovery.png)](gallery/activity/dashboard.moi)
 
@@ -11,7 +11,7 @@ Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart
 Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
 
 ```sh
-moi add moi-charts@0.7.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@0.8.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
@@ -122,6 +122,70 @@ Linear, log and calendar scales take an optional interval target from 1 to 64 (d
 - **Series.** Choose `:circle`, `:square`, `:diamond`, `:triangle` or `:none` with `point-shape`. Pass a radius from 1 to 12. Scatter points must stay visible. `line-style` takes a stroke width and an optional dash and gap in logical units. Use it on lines and radar. `gradient` takes two RGB colors for a bar, radar fill or the area below a line. Line backgrounds paint in series order before gridlines and marks.
 - **Interaction.** `(charts/animate :tween .24 :ease-out)` sets the duration in seconds and easing for interrupted legend changes. Easing can also be `:linear`, `:ease-in` or `:ease-in-out`. Reduced motion skips the transition.
 - **Custom details.** Add `(charts/tooltip-view (fn [series index text] (view/label :detail text)))` with `moi/view` imported. Allow 44 additional logical units for the 40-unit row and gap. The view follows committed selection through the model, including keyboard changes. Pair it with `(charts/tooltip :none)` to suppress the built-in visual readout. The chart still announces the selected value. For shared readings use `:shared`.
+
+## Inspect and extend a chart
+
+Build one report, reuse it for drawing, and keep selection in the model. The series name and zero-based index identify the original sample, including after a viewport or visibility change.
+
+```scheme
+(import
+  moi-charts:charts
+  moi-charts/output)
+
+(def report
+  (charts/prepare
+    (charts/title "Battery")
+    (charts/x-axis (charts/custom-scale (charts/axis 1 9 4 number->string) sqrt))
+    (charts/y-axis :left (charts/axis 0 100 4 number->string))
+    (charts/line-series "Charge" '((1 33) (4 68) (9 94))
+      (charts/data-labels (fn [i x y] (and (= i 1) "Fast charge")))
+      (charts/renderer (fn [i x y active?]
+          (list (list :dot x y (if active? 7 4) #x6edcc5)))))
+    (charts/interaction (fn [name i dx dy score] (abs dx)))
+    (charts/drawing :overlay
+      (fn [px py left top right bottom]
+        (list (list :line left (py 80) right (py 80) 1 #x8090b4)
+          (list :label "80%" (+ left 22) (- (py 80) 10) 12 #xffdd88))))))
+
+(def selected (charts/select-sample report "Charge" 1))
+(def reading (charts/inspect-sample selected))
+(defview battery []
+  (charts/chart :battery selected))
+```
+
+- **Inspection** returns `(name index raw-point description)` or `#f`. `(charts/locate report 480 280 :ltr 140 120)` scores a point in the settled plot, without legend rows or external tooltip space. Use the same dimensions, direction and tick style as the view. A hidden or clipped selection is rejected. Programmatic selection preserves the callback and sends no event.
+- **Scales** map a fixed axis through a strictly increasing finite function. Formatters, tick positions in data units and exports of raw rows preserve source values. All supplied data must be in the function's domain.
+- **Interaction** receives the series name, index, local displacement from the mark and default score. Return a nonnegative score or `#f`. The lowest score wins, with later marks winning ties. The example inspects the nearest X. Keyboard order stays stable.
+- **Drawing** accepts `:underlay` or `:overlay` on vertical Cartesian plots. It supplies functions for X and left Y and four logical plot edges. A per-series `renderer` replaces line, scatter and bubble markers. `data-labels` receives index and raw X and Y. Return a short string or `#f` to skip a point. Choose sparse labels at phone widths.
+- **Commands** use local plot coordinates. Return up to 4096 lists per call using `(dot x y radius rgb)`, `(line x1 y1 x2 y2 width rgb)`, `(box x y width height radius rgb)` or `(label text center-x center-y size rgb)`. Use positive sizes and 24-bit RGB. Callbacks also run during export. Keep them deterministic and free of side effects.
+
+## Export a report
+
+Motion's [Insights screen](gallery/activity/dashboard.moi) offers PNG, SVG and CSV under each chart. Its [event handler](gallery/main.moi) takes a snapshot before opening the document picker and encodes the result on a worker. The following helpers use the report above.
+
+```scheme
+(defn capture [report]
+  (charts/snapshot report 960 540 :ltr))
+
+(defn encode [image]
+  (output/png image))
+
+(defn markup [image]
+  (output/svg image "Outfit, sans-serif"))
+
+(defn readings [report]
+  (output/csv (charts/rows report)))
+```
+
+Capture on the UI thread after fonts are available. The snapshot uses the same measured plot, annotations, transforms and settled visibility as the interactive chart. Legend controls, custom tooltip views, hover and focus stay out of the picture. Pass the snapshot directly to an encoder. The command representation is internal.
+
+| Format | Contract |
+| --- | --- |
+| PNG | RGBA bytevector up to 2,097,152 pixels. Uses antialiased Outfit Medium masks for Latin-1, common punctuation and a right arrow. Other glyphs use `?`. For another script, pass a second argument to `output/png` that accepts text, size and weight and returns `(width height alpha8-bytevector)` for the whole shaped run. Stored DEFLATE blocks favor portability over file size. |
+| SVG | Unicode string with editable text, clips and gradients. The font family is escaped and referenced by name. Font availability on the viewing device affects appearance. |
+| CSV | Unicode string with a header, quoted text and CRLF rows. Includes hidden and offscreen samples in source order. Exact fractions use Scheme notation. Treat untrusted text as data when importing into spreadsheets. |
+
+Use `string->utf8` for text files. Images and files stay in memory until the app chooses a destination. The chart package requests no storage permissions.
 
 ## Plot measured times
 
@@ -383,3 +447,7 @@ On Windows x64, Xeon E-2176M, Chez 10.4.1, the table gives the median of three r
 | SDL GPU | 0.7.0 styled | 1.30 ms | 15.85 ms | 30.26 ms | 578,207 |
 
 Mixed-chart allocation grew by about 3%. GPU pacing varied across sessions and remains open for investigation. The host benchmark also measures tick generation and date formatting. Over 20,000 calls each on the same machine, linear ticks took 2.57 µs per call, logarithmic ticks 4.41 µs, UTC monthly ticks 7.04 µs and UTC labels 8.68 µs.
+
+### Export benchmark in 0.8.0
+
+Set `MOI_CHART_EXPORT_BENCH=1` for the Motion screenshot suite. It encodes the same 960 × 540 frame three times, excluding capture and document I/O. Use a worker for encoding. To regenerate the built-in Latin atlas, run [the atlas fixture](tests/atlas.moi) as the screenshot entry in a disposable copy of Motion with `CHARTS_MASKS` set to the destination path. The [Outfit license](assets/outfit-ofl.txt) covers the masks.

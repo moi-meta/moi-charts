@@ -7,6 +7,7 @@
   moi/test/screen
   (open moi/test)
   moi-charts:charts
+  moi-charts/output
   moi-charts/scale)
 
 (def palette (charts/palette #x1a1d29 #xffffff #xbabed0 #x8cebae number->string))
@@ -16,6 +17,26 @@
 (def data (charts/plot (list pulse walk) elapsed elapsed :auto palette))
 (defview readings [x]
   (charts/timeline :reading "Pace" data x (fn [v] (list :pin v))))
+
+(defn contains-text? [text part]
+  (let [n (string-length part)]
+    (exists (fn [i] (string=? part (substring text i (+ i n))))
+      (iota (max 0 (+ 1 (- (string-length text) n)))))))
+
+(def custom-chart
+  (charts/prepare
+    (charts/title "A < B & \"C\"")
+    (charts/x-axis (charts/custom-scale (charts/axis 1 9 4 number->string) sqrt))
+    (charts/line-series "Walk" '((1 2) (4 5) (9 3) (16 2))
+      (charts/renderer (fn [i x y active?] (list (list :dot x y (if active? 7 3) #x00cc99))))
+      (charts/gradient #x00cc99 #x202632)
+      (charts/data-labels (fn [i x y] (and (= i 1) "Peak"))))
+    (charts/line-series "Hidden" '((4 2) (9 3)))
+    (charts/legend :none '("Hidden") #f)
+    (charts/drawing :overlay (fn [px py left top right bottom]
+        (list (list :line (px 4) top (px 4) bottom 1 #x668899)
+          (list :label "Goal" (- right 20) (py 4) 12 #xffbb88))))
+    (charts/interaction (fn [name i dx dy score] (abs dx)))))
 
 (test "Time axes choose raw timestamps including gaps and independent datasets"
   (expect (charts/readout data 25) => '(5 ("Run" 65) ("Walk" #f)))
@@ -363,6 +384,40 @@
   (expect-raises error? (charts/animate :spring 1 :linear))
   (expect-raises error? (charts/animate :tween -1 :linear))
   (expect-raises error? (charts/tooltip-view (fn [v] v))))
+
+(test "Shared geometry retains IDs and data outside a window"
+  (def current (charts/select-sample custom-chart "Walk" 1))
+  (expect (cadr (charts/inspect-sample custom-chart)) => 0)
+  (expect (caddr (charts/inspect-sample current)) => '(4 5))
+  (expect (length (charts/rows current)) => 6)
+  (expect (cadr (charts/locate current 360 264 :ltr 195 200)) => 1)
+  (expect (cadr (charts/locate current 360 264 :rtl 55 200)) => 2)
+  (expect (charts/locate current 360 264 :rtl 100 8) => #f)
+  (expect-raises error? (charts/select-sample current "Hidden" 0))
+  (expect-raises error? (charts/select-sample current "Walk" 3))
+  (expect-raises error? (charts/prepare (charts/line-series "A" '(1 2))
+      (charts/y-axis :left (charts/custom-scale (charts/axis 0 3 3 number->string) -))))
+  (def control (screen/mount (charts/chart :custom current) 360 264))
+  (screen/send! control '(key tab))
+  (expect (screen/send! control '(key right)) => '(chart-select custom "Walk" 2)))
+
+(test "CSV retains raw numbers, delimiters and quotes"
+  (expect (output/csv '(("X, Y" 0 "Jan \"1\"" 9007199254740993 3/7 "")))
+    => "series,index,label,x,y,radius\r\n\"X, Y\",0,\"Jan \"\"1\"\"\",9007199254740993,3/7,\"\"\r\n")
+  (expect-raises error? (output/png '(2048 2048 ()))))
+
+(test "The export uses real axes, clip bounds, font metrics and portable styling"
+  (def image (charts/snapshot custom-chart 480 280 :ltr))
+  (def picture (output/png image))
+  (def markup (output/svg image "A&B"))
+  (expect (bytevector-u32-ref picture 16 (endianness big)) => 480)
+  (expect (bytevector-u32-ref picture 20 (endianness big)) => 280)
+  (expect (contains-text? markup "A &lt; B &amp; &quot;C&quot;"))
+  (expect (contains-text? markup "clipPath"))
+  (expect (contains-text? markup "font-family=\"A&amp;B\""))
+  (expect (contains-text? markup "linearGradient"))
+  (expect (contains-text? markup "Peak"))
+  (expect (contains-text? markup "Goal")))
 
 (defevent update [index event]
   (on :pick [i]

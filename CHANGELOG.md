@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Prepare reusable charts. Inspect points by position or select a visible sample by name and index without changing the model.
+- Extend Cartesian charts with custom scales, labels, marker renderers, scoring and layered annotations.
+- Save the settled plot as PNG or SVG, or all raw samples as CSV. Motion adds export controls below each Insights plot.
+- Include a portable Outfit Medium mask atlas under the SIL Open Font License. Applications can supply a shaped text mask.
+
 ## 0.7.0
 
 - Choose rounded linear, logarithmic, categorical and UTC calendar scales. Set explicit boundaries and formatters. Read independent value axes and measure localized labels in both directions.
