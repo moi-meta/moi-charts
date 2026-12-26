@@ -12,7 +12,9 @@
           calendar-scale category-scale grid-lines tick-style point-shape
           line-style gradient tooltip-view custom-scale renderer
           data-labels drawing interaction prepare inspect-sample
-          select-sample locate rows snapshot)
+          select-sample locate rows snapshot candlesticks
+          ohlc box-plot waterfall histogram heatmap
+          matrix-labels)
   (import (chezscheme) (except (moi-charts scale) zoom) (prefix (moi theme) theme/)
           (prefix (moi canvas) canvas/) (prefix (moi layout) layout/)
           (prefix (moi view) view/) (prefix (moi motion) motion/))
@@ -1063,10 +1065,115 @@
 
   ;; An observation always refers to the source sample. A legend entry controls
   ;; one whole series, or one sector when a single series is partitioned.
+  ;; Specialized marks still participate in the same scene, hit tests,
+  ;; visibility, keyboard stops and portable output. Keep the supplied
+  ;; observations separate from their projected display coordinates.
+  (define (special? k) (memq k '(candlesticks ohlc box-plot waterfall histogram heatmap)))
+  (define (extended kind name points options extra)
+    (define opts (append extra (options-of kind (if (eq? kind 'heatmap) '(color matrix-labels) '(color axis-side)) options)))
+    (unless (and (text? name) (pair? points)) (error kind "expected name and nonempty data"))
+    (make-layer-spec kind (string->immutable-string name) (list->vector points)
+      (setting opts 'color #f) (setting opts 'axis-side 'left) 'linear #f opts))
+  (define (interval-layer kind name samples options)
+    (define box? (eq? kind 'box-plot))
+    (unless (list? samples) (error kind "expected a list of observations"))
+    (let loop ([ps samples] [last #f] [out '()])
+      (if (null? ps) (extended kind name (reverse out) options '())
+          (let ([p (car ps)])
+            (unless (and (list? p) (= (length p) (if box? 6 5)) (for-all finite-number? p)
+                         (or (not last) (< last (car p)))
+                         (if box? (apply <= (cdr p))
+                             (let ([low (cadddr p)] [high (caddr p)])
+                               (and (<= low (cadr p) high) (<= low (list-ref p 4) high)))))
+              (error kind (if box? "expected increasing X and ordered five-number summaries"
+                              "expected increasing X, open and close within low and high") p))
+            (loop (cdr ps) (car p)
+              (cons (cons* (car p) (list-ref p (if box? 3 4)) (map values (cdr p))) out))))))
+  (define (candlesticks name samples . options) (interval-layer 'candlesticks name samples options))
+  (define (ohlc name samples . options) (interval-layer 'ohlc name samples options))
+  (define (box-plot name samples . options) (interval-layer 'box-plot name samples options))
+  (define (waterfall name changes . options)
+    (unless (and (list? changes) (for-all finite-number? changes))
+      (error 'waterfall "expected finite signed changes"))
+    (let loop ([xs changes] [i 0] [total 0] [out '()])
+      (if (null? xs) (extended 'waterfall name (reverse out) options '())
+          (let ([next (+ total (car xs))])
+            (unless (finite-number? next) (error 'waterfall "nonfinite running total"))
+            (loop (cdr xs) (+ i 1) next (cons (list i next total (car xs)) out))))))
+  (define (histogram name samples bins . options)
+    (unless (and (pair? samples) (list? samples) (for-all finite-number? samples)
+                 (fixnum? bins) (<= 1 bins 4096))
+      (error 'histogram "expected numeric samples and 1 to 4096 bins"))
+    (let* ([min-x (exact (apply min samples))] [max-x (exact (apply max samples))]
+           [single? (= min-x max-x)] [n (if single? 1 bins)]
+           [low (if single? (- min-x 1/2) min-x)] [step (if single? 1 (/ (- max-x min-x) n))]
+           [counts (make-vector n 0)])
+      (for-each
+        (lambda (x)
+          (let ([i (min (- n 1) (floor (/ (- (exact x) low) step)))])
+            (vector-set! counts i (+ 1 (vector-ref counts i))))) samples)
+      (extended 'histogram name
+        (map (lambda (i)
+               (let ([a (+ low (* i step))])
+                 (list (+ a (/ step 2)) (vector-ref counts i) a (+ a step)))) (iota n))
+        options (list (cons 'originals (map values samples))))))
+  (define (matrix-labels columns rows)
+    (make-clause 'matrix-labels
+      (cons (clause-value (labels columns)) (clause-value (labels rows)))))
+  (define (cell-name layer x y)
+    (let ([names (series-style layer 'matrix-labels #f)])
+      (if names
+          (string-append (vector-ref (car names) x) " · " (vector-ref (cdr names) y))
+          (format "Column ~a · Row ~a" x y))))
+  (define (heatmap name matrix . options)
+    (unless (and (pair? matrix) (list? matrix) (pair? (car matrix)) (list? (car matrix))
+                 (for-all (lambda (row) (and (list? row) (= (length row) (length (car matrix)))
+                                            (for-all finite-number? row))) matrix))
+      (error 'heatmap "expected a rectangular matrix of finite values"))
+    (let* ([xs (iota (length (car matrix)))] [ys (iota (length matrix))]
+           [points (apply append
+                     (map (lambda (row y) (map (lambda (x val) (list x y val)) xs row)) matrix ys))]
+           [values (map caddr points)])
+      (let ([names (setting (options-of 'heatmap '(color matrix-labels) options) 'matrix-labels #f)])
+        (when (and names (or (not (= (vector-length (car names)) (length xs)))
+                             (not (= (vector-length (cdr names)) (length ys)))))
+          (error 'matrix-labels "expected one label per column and row")))
+      (extended 'heatmap name points options
+        (list (cons 'dimensions (cons (length xs) (length ys)))
+              (cons 'intensity (cons (apply min values) (apply max values)))))))
   (define-record-type observation (fields series index group point))
   (define (data-name d) (layer-spec-name (observation-series d)))
   (define (data-x d) (car (observation-point d)))
   (define (data-y d) (cadr (observation-point d)))
+  (define (kind-of d) (layer-spec-kind (observation-series d)))
+  (define (y-values d)
+    (let ([p (observation-point d)])
+      (case (kind-of d)
+        [(candlesticks ohlc box-plot) (cddr p)]
+        [(waterfall) (list (cadr p) (caddr p))]
+        [else (list (cadr p))])))
+  (define (matrix-axis count)
+    (let ([step (max 1 (ceiling (/ count 12)))])
+      (cons (cons -1/2 (- count 1/2))
+        (map (lambda (i) (* i step)) (iota (ceiling (/ count step)))))))
+  (define (raw-point d)
+    (let ([p (observation-point d)])
+      (case (kind-of d)
+        [(candlesticks ohlc box-plot) (cons (car p) (map values (cddr p)))]
+        [(waterfall) (list (car p) (cadddr p))]
+        [else (map values p)])))
+  (define (summary-for d)
+    (let ([p (observation-point d)])
+      (define (parts fields values)
+        (apply string-append
+          (map (lambda (field value) (string-append field " " (tick-text value) "  ")) fields values)))
+      (case (kind-of d)
+        [(candlesticks ohlc) (parts '("O" "H" "L" "C") (cddr p))]
+        [(box-plot) (parts '("Min" "Q1" "Median" "Q3" "Max") (cddr p))]
+        [(waterfall) (parts '("Change" "Total") (list (cadddr p) (cadr p)))]
+        [(heatmap) (tick-text (caddr p))]
+        [(histogram) (parts '("From" "To" "Count") (list (caddr p) (cadddr p) (cadr p)))]
+        [else #f])))
   (define (sector? kind) (memq kind '(pie doughnut polar)))
   (define swatches '#(#x86abff #xff847e #x68dccc #xffc56d #xc0a1ff #x66bbef))
   (define (pick-color v i) (vector-ref v (mod i (vector-length v))))
@@ -1230,10 +1337,13 @@
            layers (iota (length layers))))
     (define all (apply append groups))
     (define (on-side? side s) (eq? (layer-spec-side s) side))
+    (define matrix (and (eq? kind 'heatmap) (series-style (car layers) 'dimensions #f)))
+    (define extended? (exists (lambda (s) (special? (layer-spec-kind s))) layers))
     (define (y-plan side)
-      (let* ([values (map data-y (filter (lambda (d) (on-side? side (observation-series d))) all))]
+      (let* ([points (filter (lambda (d) (on-side? side (observation-series d))) all)]
+             [values (if extended? (apply append (map y-values points)) (map data-y points))]
              [spec (car (get side '(#f . "")))]
-             [bars? (exists (lambda (s) (and (on-side? side s) (eq? (layer-spec-kind s) 'bar))) layers)]
+             [bars? (exists (lambda (s) (and (on-side? side s) (memq (layer-spec-kind s) '(bar waterfall histogram)))) layers)]
              [plan (axis-plan spec values (or bars? radial?)
                      (lambda () (data-range values (or bars? radial?))))]
              [range (car plan)])
@@ -1242,11 +1352,30 @@
                      (for-all (lambda (v) (within? range v)) values))
           (error 'chart "axis excludes observations or baseline" side))
         plan))
+    ;; Histogram labels refer to actual bin boundaries. Do not lose half
+    ;; of a terminal bin to an axis derived from centres, even for one bin.
+    (define (bin-axis)
+      (let* ([data (layer-spec-data (car layers))]
+             [lo (caddr (vector-ref data 0))]
+             [hi (cadddr (vector-ref data (- n 1)))]
+             [scale (get 'x-axis #f)]
+             [step (max 1 (ceiling (/ n 8)))])
+        (if scale
+            (let ([plan (axis-plan scale (list lo hi) #f (lambda () (cons lo hi)))])
+              (unless (and (within? (car plan) lo) (within? (car plan) hi))
+                (error 'histogram "axis excludes bin edges"))
+              plan)
+            (cons (cons lo hi)
+              (append (map (lambda (i) (caddr (vector-ref data (* i step))))
+                           (iota (ceiling (/ n step)))) (list hi))))))
     (define xp
+      (cond [matrix (matrix-axis (car matrix))]
+            [(eq? kind 'histogram) (bin-axis)]
+            [else
       (if (or categories horizontal? radial?)
           (list (cons -.5 (- (max 1 n) .5)))
           (let* ([xs (map data-x all)] [scale (get 'x-axis #f)]
-                 [bar? (exists (lambda (s) (eq? 'bar (layer-spec-kind s))) layers)]
+                 [bar? (exists (lambda (s) (memq (layer-spec-kind s) '(bar waterfall box-plot ohlc candlesticks))) layers)]
                  [plan (axis-plan scale xs #f
                          (lambda ()
                            (if (null? xs) '(0 . 1)
@@ -1259,10 +1388,14 @@
                      (not (logarithmic? scale)))
                 (let* ([limits (car plan)] [gap (/ (- (cdr limits) (car limits)) (max 2 (* 2 (- n 1))))])
                   (cons (cons (- (car limits) gap) (+ (cdr limits) gap)) (cdr plan)))
-                plan))))
+                plan)))]))
     (define xr (car xp))
-    (define lp (y-plan 'left))
+    (define lp (if matrix (matrix-axis (cdr matrix)) (y-plan 'left)))
     (define rp (and (exists (lambda (s) (on-side? 'right s)) layers) (y-plan 'right)))
+    (when (and (exists (lambda (s) (memq (layer-spec-kind s) '(heatmap histogram))) layers)
+               (or (> (length layers) 1) categories (and matrix (or (get 'left #f) (get 'right #f)
+                                                                    (get 'x-axis #f) (get 'zoom #f)))))
+      (error 'chart "histogram and heatmap require standalone numeric plots, with automatic axes for heatmaps"))
     (when (and (or horizontal? radial?) (or (get 'underlay #f) (get 'overlay #f)))
       (error 'drawing "drawing hooks require vertical Cartesian axes"))
     (when (and radial? (custom? (car (get 'left '(#f)))))
@@ -1283,7 +1416,7 @@
       (lambda (s)
         (let ([k (layer-spec-kind s)] [v (layer-spec-data s)])
           (unless (cond [horizontal? (eq? k 'bar)] [radial? (eq? kind k)]
-                        [else (memq k '(bar line scatter bubble))])
+                        [else (or (special? k) (memq k '(bar line scatter bubble)))])
             (error 'chart "incompatible chart types" kind k))
           (when (or (and (eq? kind 'radar) (not (= n (vector-length v))))
                     (and categories (not (= (vector-length categories) (vector-length v)))))
@@ -1306,7 +1439,8 @@
       xr (car lp) (and rp (car rp)) horizontal? (cdr xp) (cdr lp) (and rp (cdr rp))))
   (define (label-for sc d)
     (let ([opts (scene-opts sc)])
-      (cond [(setting opts 'labels #f) => (lambda (v) (vector-ref v (observation-index d)))]
+      (cond [(eq? (kind-of d) 'heatmap) (cell-name (observation-series d) (data-x d) (data-y d))]
+            [(setting opts 'labels #f) => (lambda (v) (vector-ref v (observation-index d)))]
             [(or (sector? (scene-kind sc)) (eq? 'radar (scene-kind sc)))
              (number->string (+ 1 (observation-index d)))]
             [else (x-caption (setting opts 'x-axis #f) (data-x d))])))
@@ -1318,7 +1452,7 @@
         (if (eq? (layer-spec-kind (observation-series d)) 'bubble)
             (string-append " × " (tick-text (caddr (observation-point d)))) ""))))
   (define (describe sc d)
-    (define (part other) (string-append (data-name other) " " (value-for sc other)))
+    (define (part other) (string-append (data-name other) " " (or (summary-for other) (value-for sc other))))
     (let ([mode (setting (scene-opts sc) 'tooltip 'nearest)])
       (cond [(not d) "No visible data"]
             [(sector? (scene-kind sc)) (string-append (label-for sc d) "  " (value-for sc d))]
@@ -1532,8 +1666,11 @@
     (define (yr s) (if (eq? (layer-spec-side s) 'right) (scene-yr sc) (scene-yl sc)))
     (define (py s y) (fy ((projection-y s) y)))
     (define (cy x) (+ top (* height (project-x x))))
+    (define matrix-names (series-style (car layers) 'matrix-labels #f))
     (define (x-label x)
-      (if labels (vector-ref labels (exact x)) (x-caption x-spec x)))
+      (cond [matrix-names (vector-ref (car matrix-names) x)]
+            [labels (vector-ref labels (exact x))]
+            [else (x-caption x-spec x)]))
     ;; Labels are measured in the same font and weight used for painting.
     ;; Keep a physical exclusion interval, including after RTL reversal
     ;; and clamping edge labels back inside the chart.
@@ -1570,7 +1707,8 @@
                       (begin (draw p) (loop (cdr xs) p))
                       (loop (cdr xs) previous))))))))
     (define (value-axis side ticks project)
-      (define (format v) (scale-text (spec side) v tick-text))
+      (define (format v)
+        (if matrix-names (vector-ref (cdr matrix-names) v) (scale-text (spec side) v tick-text)))
       (define (position v) ((if across? fx fy) (project v)))
       (when (and (memq (grid-mode opts) '(both y))
                  (or (eq? side 'left) (not left?)))
@@ -1628,6 +1766,31 @@
                               (under-line (if rtl? (reverse ps) ps) (+ bottom 1) fill)))
                           (layer-spec-segments s)))))
           (loop (cdr xs) (+ 1 j)))))
+    (define (interval d)
+      (define s (observation-series d))
+      (define p (observation-point d))
+      (define i (observation-index d))
+      (define v (layer-spec-data s))
+      (define n (vector-length v))
+      (define x (car p))
+      (define k (layer-spec-kind s))
+      (define (yy value) (py s value))
+      (define (gap j)
+        (if (or (< j 0) (>= j n)) width
+            (abs (- (px (car (vector-ref v j))) (px x)))))
+      (define (region x1 x2 y1 y2)
+        (visit d 'rect (min x1 x2) (min y1 y2)
+               (max 1 (abs (- x2 x1))) (max 1 (abs (- y2 y1))) yy (px x)))
+      (case k
+        [(heatmap)
+         (let ([y (cadr p)])
+           (region (px (- x 1/2)) (px (+ x 1/2)) (yy (- y 1/2)) (yy (+ y 1/2))))]
+        [(histogram)
+         (region (px (caddr p)) (px (cadddr p)) (yy (cadr p)) (yy 0))]
+        [else
+         (let* ([dx (* .36 (min 64 (gap (- i 1)) (gap (+ i 1))))]
+                [values (y-values d)])
+           (region (- (px x) dx) (+ (px x) dx) (yy (apply max values)) (yy (apply min values))))]))
     (define (draw-row s group j)
       (define kind (layer-spec-kind s))
       (define paint (vector-ref (scene-paints sc) j))
@@ -1653,11 +1816,12 @@
         (for-each
           (lambda (d)
             (when (within? xr (data-x d))
-              (if (bar? s) (bar d)
+              (cond [(bar? s) (bar d)] [(special? kind) (interval d)]
+                [else
                   (visit d 'dot (px (data-x d)) (py s (data-y d))
                          (case kind [(bubble) (min pad (caddr (observation-point d)))]
                            [else (cdr (series-style s 'point-shape
-                                         (if (eq? kind 'scatter) '(circle . 5) '(circle . 3.5))))]) 0 0 0))))
+                                         (if (eq? kind 'scatter) '(circle . 5) '(circle . 3.5))))]) 0 0 0)])))
           group)))
     (define (decorate phase)
       (let ([draw (setting opts phase #f)])
@@ -1738,6 +1902,71 @@
                           (list (+ x (* inner (cos a))) (+ y (* inner (sin a))))))
                       (iota (+ count 1))))
                (cons (list x y) points)) paint))]))
+  (define (draw-range sc d x y w h yy cx paint current? rtl?)
+    (define k (kind-of d))
+    (define p (observation-point d))
+    (define surface (colors-surface (scene-style sc)))
+    (define ink (colors-ink (scene-style sc)))
+    (define down (mix paint #xff667d .85))
+    (define right (+ x w))
+    (define bottom (+ y h))
+    (define (stroke x y a b color)
+      (let ([width (if current? 3 2)])
+        (tile (- (min x a) (* .5 width)) (- (min y b) (* .5 width))
+          (+ width (abs (- x a))) (+ width (abs (- y b))) 1 color)))
+    (when current?
+      (tile (- x 2) (- y 3) (+ w 4) (+ h 6) 4 (mix surface ink .19)))
+    (case k
+      [(candlesticks ohlc)
+       (let* ([open (yy (caddr p))] [close (yy (cadr p))]
+              [color (if (>= open close) paint down)])
+         (stroke cx y cx bottom color)
+         (if (eq? k 'ohlc)
+             (begin (stroke x open cx open color) (stroke cx close right close color))
+             (tile x (min open close) w (max 2 (abs (- open close))) 2 color)))]
+      [(box-plot)
+       (let ([hi (yy (list-ref p 5))] [lo (yy (list-ref p 3))] [mid (yy (cadr p))])
+         (stroke cx y cx bottom paint)
+         (stroke (+ x (* w .22)) y (- right (* w .22)) y paint)
+         (stroke (+ x (* w .22)) bottom (- right (* w .22)) bottom paint)
+         (tile x hi w (max 1 (- lo hi)) 3 paint)
+         (when (and (> w 2) (> (- lo hi) 4))
+           (tile (+ x 1) (+ hi 1) (- w 2) (- lo hi 2) 2 (mix surface paint .32)))
+         (stroke x mid right mid ink))]
+      [(heatmap)
+       (let* ([limits (series-style (observation-series d) 'intensity #f)]
+              [f (if (= (car limits) (cdr limits)) .5 (position-in limits (caddr p)))]
+              [pad (if (> (min w h) 9) 1 0)])
+         (when current? (tile x y w h 4 ink))
+         (let ([pad (if current? (min 3 (* .2 w) (* .2 h)) pad)])
+           (tile (+ x pad) (+ y pad) (- w pad pad) (- h pad pad) 3
+                 (mix surface paint (+ .1 (* .9 f))))))]
+      [(histogram)
+       (tile (+ x (* .03 w)) y (* .94 w) h 2 (if current? paint (mix surface paint .74)))]
+      [(waterfall)
+       (let ([color (if (negative? (cadddr p)) down paint)])
+         (tile x y w h 3 color)
+         (when (positive? (observation-index d))
+           (let* ([a (yy (caddr p))] [offset (* w .35)])
+             (stroke (if rtl? (+ right offset) (- x offset)) a (if rtl? right x) a
+                     (colors-muted (scene-style sc))))))]))
+  (define (display-reading sc d width)
+    ;; Retain the full spoken description even when the visible label must
+    ;; fit a phone. Prefer meaningful endpoints to an ellipsis mid-number.
+    (if (or (not d) (>= width 445) (eq? 'shared (setting (scene-opts sc) 'tooltip #f)))
+        (describe sc d)
+        (let ([p (observation-point d)])
+          (case (kind-of d)
+            [(box-plot)
+             (format "~a   ~a–~a   Median ~a" (label-for sc d)
+               (tick-text (caddr p)) (tick-text (list-ref p 6)) (tick-text (cadr p)))]
+            [(histogram)
+             (format "~a–~a   ~a ~a" (tick-text (caddr p)) (tick-text (cadddr p))
+               (cadr p) (data-name d))]
+            [(ohlc candlesticks)
+             (format "~a   O~a H~a L~a C~a" (label-for sc d) (tick-text (caddr p))
+               (tick-text (list-ref p 3)) (tick-text (list-ref p 4)) (tick-text (cadr p)))]
+            [else (describe sc d)]))))
   (define (draw-scene sc tree node w h selected)
     (define style (scene-style sc))
     (define ink (colors-ink style))
@@ -1754,10 +1983,15 @@
       (define i (observation-index d))
       (define cx (if (eq? shape 'rect) (+ x (* .5 r)) x))
       (define cy (if (eq? shape 'rect) (+ y (* .5 size)) y))
-      (if custom
+      (cond
+        [(special? (kind-of d))
+         (scoped ([opacity (series-opacity sc node (observation-group d))])
+           (draw-range sc d x y r size start end (vector-ref (scene-paints sc) (observation-group d)) active?
+                       (eq? (reading-direction node) 'rtl)))]
+        [custom
           (scoped ([opacity (series-opacity sc node (observation-group d))])
-            (paint-commands style (custom i cx cy active?)))
-          (default-mark d shape x y r size start end))
+            (paint-commands style (custom i cx cy active?)))]
+        [else (default-mark d shape x y r size start end)])
       (when (and label (vector-ref (scene-visible sc) (observation-group d)))
         (let ([text (label i (data-x d) (data-y d))])
           (when text
@@ -1802,7 +2036,7 @@
           [else
            (center style name (* .5 w) 17 17 ink 'semibold (- w 14))
            (unless (and active (eq? (setting opts 'tooltip 'nearest) 'none))
-             (center style (describe sc active) (* .5 w) 42 14
+             (center style (display-reading sc active w) (* .5 w) 42 14
                      (if active (vector-ref (scene-paints sc) (observation-group active))
                          (colors-muted style)) 'medium (- w 12)))
            (each-mark sc node w h #t mark)]))))
@@ -1842,7 +2076,7 @@
     (let ([v (scene-stops sc)])
       (and (positive? (vector-length v)) (vector-ref v (selected-stop sc)))))
   (define (detail sc d)
-    (and d (list (data-name d) (observation-index d) (map values (observation-point d)) (describe sc d))))
+    (and d (list (data-name d) (observation-index d) (raw-point d) (describe sc d))))
   (define (inspect-sample sc)
     (check-scene sc)
     (detail sc (stop sc)))
@@ -1873,16 +2107,32 @@
     (unless (and (finite-number? x) (finite-number? y)) (error 'locate "expected local coordinates"))
     (detail sc (hit sc direction width height x y)))
   (define (rows sc)
+    (define (fields keys values)
+      (map cons keys values))
+    (define (extra d)
+      (let ([p (observation-point d)])
+        (case (kind-of d)
+          [(candlesticks ohlc) (fields '("open" "high" "low" "close") (cddr p))]
+          [(box-plot) (fields '("min" "q1" "median" "q3" "max") (cddr p))]
+          [(waterfall) (fields '("start" "change") (cddr p))]
+          [(heatmap) (fields '("value") (cddr p))]
+          [else #f])))
+    (define (row d)
+      (let* ([labels (setting (scene-opts sc) 'labels #f)] [i (observation-index d)]
+             [columns (extra d)])
+        (cons* (data-name d) i (cond [(eq? (kind-of d) 'heatmap) (label-for sc d)]
+                                    [labels (vector-ref labels i)] [else ""])
+               (data-x d) (data-y d)
+               (if (eq? 'bubble (kind-of d)) (caddr (observation-point d)) "")
+               (if columns (list columns) '()))))
     (check-scene sc)
-    (let ([labels (setting (scene-opts sc) 'labels #f)])
-      (apply append
-        (map (lambda (group)
-               (map (lambda (d)
-                      (let ([i (observation-index d)])
-                        (list (data-name d) i (if labels (vector-ref labels i) "")
-                              (data-x d) (data-y d)
-                              (if (pair? (cddr (observation-point d))) (caddr (observation-point d)) ""))))
-                    group)) (scene-groups sc)))))
+    (apply append
+      (map (lambda (s group)
+             (if (eq? 'histogram (layer-spec-kind s))
+                 (let ([raw (series-style s 'originals #f)])
+                   (map (lambda (x i) (list (layer-spec-name s) i "" i x "")) raw (iota (length raw))))
+                 (map row group)))
+           (scene-layers sc) (scene-groups sc))))
   (define (snapshot sc width height direction)
     (check-extent sc width height direction)
     (unless (and (fixnum? width) (fixnum? height))

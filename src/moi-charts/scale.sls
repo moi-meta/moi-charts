@@ -1,7 +1,7 @@
 (library (moi-charts scale)
   (export series trace-points xy-segments nearest-index
           stream append-sample stream-samples zoom pan
-          pinch prepare-trace trace-window
+          pinch prepare-trace trace-window trace-at live-trace push-sample!
           linear-ticks log-ticks calendar-ticks calendar-label)
   (import (chezscheme))
 
@@ -77,7 +77,9 @@
   (define (nearest-index xs x)
     (unless (and (vector? xs) (> (vector-length xs) 0) (sample? x))
       (error 'nearest-index "expected a nonempty sorted vector and finite coordinate"))
-    (let loop ([lo 0] [hi (- (vector-length xs) 1)])
+    (nearest-between xs x 0 (- (vector-length xs) 1)))
+  (define (nearest-between xs x first last)
+    (let loop ([lo first] [hi last])
       (if (< (- hi lo) 2)
           (if (<= (- x (vector-ref xs lo)) (- (vector-ref xs hi) x)) lo hi)
           (let ([mid (fxsra (fx+ lo hi) 1)])
@@ -110,9 +112,11 @@
                   [m (* dx (tangent i))] [n (* dx (tangent (+ i 1)))])
              (let sample ([j 1] [out out])
                (if (= j steps) (loop (+ i 1) out)
-                   (let* ([t (/ j steps)] [s (- 1 t)]
+                   ;; Preserve exact timestamps and exact-valued analytical
+                   ;; callers. Display series already carry floating Y values.
+                   (let* ([ratio (/ j steps)] [t (if (flonum? dy) (inexact ratio) ratio)] [s (- 1 t)]
                           [z (+ (y i) (* t (+ (* t (+ 1 s s) dy) (* s (- (* s m) (* t n))))))])
-                     (sample (+ j 1) (cons (list (+ (x i) (* dx t)) z) out))))))]))))
+                     (sample (+ j 1) (cons (list (+ (x i) (* dx ratio)) z) out))))))]))))
 
   (define (xy-segments samples interpolation)
     (define (flush run out)
@@ -184,29 +188,79 @@
                   (min (- (exact (cadr domain)) width) (+ (exact (car window)) (exact delta))))])
       (list low (+ low width))))
 
-  ;; Index once. Each viewport scans only visible samples plus one neighbor
-  ;; per edge. Sparse gaps are retained as separators, never averaged in.
-  (define-record-type indexed-trace (fields (immutable points trace-points-vector) xs))
+  ;; A completed block stores source indices, never averaged values. A
+  ;; block containing a gap must be visited sample by sample. A live trace
+  ;; mirrors its ring so even a wrapped time window stays contiguous.
+  (define-record-type indexed-trace
+    (fields (immutable points trace-points-vector) xs extrema capacity (mutable start) (mutable count)))
+  (define block 64)
+  (define (new-trace size capacity)
+    (make-indexed-trace (make-vector size #f) (make-vector size #f)
+      (make-vector (div size block) #f) capacity 0 0))
+  (define (write-point! trace i point)
+    (define v (trace-points-vector trace))
+    (define (value i) (let ([p (vector-ref v i)]) (and p (cadr p))))
+    (vector-set! v i point)
+    (vector-set! (indexed-trace-xs trace) i (car point))
+    (when (= (mod (+ i 1) block) 0)
+      (let ([start (- (+ i 1) block)])
+        (vector-set! (indexed-trace-extrema trace) (div i block)
+          (let loop ([j start] [lo start] [hi start])
+            (cond [(> j i) (cons lo hi)]
+                  [(not (value j)) #f]
+                  [else (loop (+ j 1)
+                              (if (< (value j) (value lo)) j lo)
+                              (if (> (value j) (value hi)) j hi))]))))))
   (define (prepare-trace samples)
     (unless (and (pair? samples) (list? samples))
       (error 'prepare-trace "expected at least one observation"))
-    (let ([last #f] [points '()])
-      (for-each (lambda (p)
-                 (unless (and (list? p) (= 2 (length p)) (sample? (car p))
-                              (or (not last) (< last (car p)))
-                              (or (not (cadr p)) (sample? (cadr p))))
-                   (error 'prepare-trace "expected increasing finite (x y) pairs with #f for gaps" p))
-                 (set! last (car p))
-                 (set! points (cons (list (car p) (cadr p)) points))) samples)
-      (make-indexed-trace (list->vector (reverse points)) (list->vector (map car samples)))))
+    (let* ([n (length samples)] [trace (new-trace n #f)])
+      (let loop ([xs samples] [last #f] [i 0])
+        (unless (null? xs)
+          (let ([p (car xs)])
+            (unless (and (list? p) (= 2 (length p)) (sample? (car p))
+                         (or (not last) (< last (car p)))
+                         (or (not (cadr p)) (sample? (cadr p))))
+              (error 'prepare-trace "expected increasing finite (x y) pairs with #f for gaps" p))
+            (write-point! trace i (list (car p) (cadr p)))
+            (loop (cdr xs) (car p) (+ i 1)))))
+      (indexed-trace-count-set! trace n)
+      trace))
+  (define (live-trace capacity)
+    (unless (and (fixnum? capacity) (<= 1 capacity 1048576))
+      (error 'live-trace "expected capacity from 1 to 1048576"))
+    (new-trace (* capacity 2) capacity))
+  (define (push-sample! trace x y)
+    (unless (and (indexed-trace? trace) (indexed-trace-capacity trace)
+                 (sample? x) (or (not y) (sample? y)))
+      (error 'push-sample! "expected a live trace, finite timestamp and finite value or #f"))
+    (let* ([size (indexed-trace-capacity trace)] [n (indexed-trace-count trace)]
+           [first (indexed-trace-start trace)] [i (mod (+ first n) size)] [p (list x y)])
+      (when (and (> n 0) (<= x (vector-ref (indexed-trace-xs trace) (- (+ first n) 1))))
+        (error 'push-sample! "timestamps must increase" x))
+      (write-point! trace i p)
+      (write-point! trace (+ size i) p)
+      (if (< n size) (indexed-trace-count-set! trace (+ 1 n))
+          (indexed-trace-start-set! trace (mod (+ first 1) size)))
+      (indexed-trace-count trace)))
+  (define (trace-index trace x)
+    (let* ([start (indexed-trace-start trace)] [n (indexed-trace-count trace)])
+      (nearest-between (indexed-trace-xs trace) x start (- (+ start n) 1))))
+  (define (trace-at trace x)
+    (unless (and (indexed-trace? trace) (sample? x))
+      (error 'trace-at "expected a trace and finite coordinate"))
+    (and (positive? (indexed-trace-count trace))
+         (let ([p (vector-ref (trace-points-vector trace) (trace-index trace x))])
+           (list (car p) (cadr p)))))
   (define (trace-window trace low high buckets)
     (unless (and (indexed-trace? trace) (sample? low) (sample? high) (< low high)
                  (fixnum? buckets) (<= 1 buckets 16384))
       (error 'trace-window "expected a trace, increasing bounds and 1 to 16384 buckets"))
+    (if (zero? (indexed-trace-count trace)) '()
     (let* ([raw (trace-points-vector trace)] [xs (indexed-trace-xs trace)]
-           [last (- (vector-length xs) 1)]
-           [l (nearest-index xs low)] [r (nearest-index xs high)]
-           [start (if (> (vector-ref xs l) low) (max 0 (- l 1)) l)]
+           [origin (indexed-trace-start trace)] [last (- (+ origin (indexed-trace-count trace)) 1)]
+           [l (trace-index trace low)] [r (trace-index trace high)]
+           [start (if (> (vector-ref xs l) low) (max origin (- l 1)) l)]
            [end (if (< (vector-ref xs r) high) (min last (+ 1 r)) r)]
            [out '()] [first #f] [mn #f] [mx #f] [tail #f]
            [narrow? (> (- end start) (* 4 buckets))]
@@ -223,26 +277,34 @@
             (when (and (not (= a b)) (< first b tail)) (emit b)))
           (unless (= first tail) (emit tail))
           (set! first #f)))
-      (do ([i start (+ i 1)]) ((> i end))
-        (let ([x (vector-ref xs i)])
-          (cond
-            [(or (not narrow?) (< x low) (> x high) (not (y i)))
-             (flush)
-             (when (or (y i) (null? out) (cadar out)) (emit i))]
-            [else
-             (when (and (>= x boundary) (< column buckets))
+      (let loop ([i start])
+        (unless (> i end)
+          (let ([x (vector-ref xs i)])
+            (cond
+              [(or (not narrow?) (< x low) (> x high) (not (y i)))
                (flush)
-               (set! column (min buckets (+ column 1)))
-               (set! boundary (+ (exact low) (* column step)))
+               (when (or (y i) (null? out) (cadar out)) (emit i))
+               (loop (+ i 1))]
+              [else
                (when (and (>= x boundary) (< column buckets))
-                 (set! column (min buckets (+ 1 (floor (/ (- (exact x) (exact low)) step)))))
-                 (set! boundary (+ (exact low) (* column step)))))
-             (unless first (set! first i) (set! mn i) (set! mx i))
-             (when (< (y i) (y mn)) (set! mn i))
-             (when (> (y i) (y mx)) (set! mx i))
-             (set! tail i)])))
+                 (flush)
+                 (set! column (min buckets (+ column 1)))
+                 (set! boundary (+ (exact low) (* column step)))
+                 (when (and (>= x boundary) (< column buckets))
+                   (set! column (min buckets (+ 1 (floor (/ (- (exact x) (exact low)) step)))))
+                   (set! boundary (+ (exact low) (* column step)))))
+               (unless first (set! first i) (set! mn i) (set! mx i))
+               (let* ([last-in-block (+ i (- block 1))]
+                      [pair (and (zero? (mod i block)) (<= last-in-block end)
+                                 (< (vector-ref xs last-in-block) boundary)
+                                 (vector-ref (indexed-trace-extrema trace) (div i block)))]
+                      [a (if pair (car pair) i)] [b (if pair (cdr pair) i)])
+                 (when (< (y a) (y mn)) (set! mn a))
+                 (when (> (y b) (y mx)) (set! mx b))
+                 (set! tail (if pair last-in-block i))
+                 (loop (+ tail 1)))]))))
       (flush)
-      (reverse out)))
+      (reverse out))))
 
   ;; Keep steps exact so a large offset cannot swallow a small interval.
   (define (tick-range who lo hi count)

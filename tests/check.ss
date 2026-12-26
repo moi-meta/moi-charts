@@ -153,3 +153,38 @@
         (expect (car xs) => -62135596800)
         (expect (car (last-pair xs)) => 253402300799)))
     '(auto year month week day hour minute second)))
+
+(test "Blocked reduction matches a scalar trace after wraps, gaps and changing windows"
+  (for-each
+    (lambda (n)
+      (let ([ring (live-trace n)] [latest '()])
+        (expect (trace-at ring 0) => #f)
+        (expect (trace-window ring 0 1 4) => '())
+        (do ([i 0 (+ i 1)]) ((= i (+ (* n 3) 50)))
+          (let* ([x (* 3 i)] [y (and (not (zero? (mod i 179))) (- (mod (* 11 i) 81) 36))])
+            (push-sample! ring x y)
+            (set! latest (cons (list x y) latest))
+            (when (zero? (mod i 29))
+              (let* ([ordered (reverse (list-head latest (min (+ i 1) n)))]
+                     [reference (prepare-trace ordered)] [lo (- x (* n 2))])
+                (expect (trace-at ring (- x 1)) => (list x y))
+                (expect (trace-window ring lo (+ x 30) 3)
+                  => (trace-window reference lo (+ x 30) 3))
+                (expect (trace-window ring (- x 9) x 9)
+                  => (trace-window reference (- x 9) x 9))))))
+        (expect-raises error? (push-sample! ring 1 2))))
+    '(1 63 64 65 127 129 500)))
+
+(test "Million-sample zoom preserves isolated extrema and exact gaps"
+  (define trace
+    (prepare-trace
+      (map (lambda (i) (list i (case i [(55555) 800] [(55556) -900] [(65001) #f] [else 1])))
+           (iota 1000000))))
+  (define reduced (trace-window trace 0 999999 320))
+  (expect (member '(55555 800) reduced))
+  (expect (member '(55556 -900) reduced))
+  (expect (member '(65001 #f) reduced))
+  (expect (<= (length reduced) (+ 8 (* 4 320))))
+  (expect (trace-at trace 55555.5) => '(55555 800))
+  (expect-raises error? (push-sample! trace 1000001 3))
+  (expect-raises error? (live-trace 0)))

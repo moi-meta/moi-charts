@@ -293,6 +293,72 @@
           }
         },
         "since": "0.7.0"
+      },
+      "trace-at": {
+        "summary": "Find the original sample nearest a timestamp in logarithmic time. Ties choose the earlier sample.",
+        "returns": "A fresh (x y) pair, including a possible #f gap, or #f for an empty trace.",
+        "example": "(@ readings 120)",
+        "signatures": [
+          [
+            "trace",
+            "x"
+          ]
+        ],
+        "parameters": {
+          "trace": {
+            "type": "trace",
+            "description": "Prepared trace or an owned live trace."
+          },
+          "x": {
+            "type": "number",
+            "description": "Finite time coordinate."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "live-trace": {
+        "summary": "Create a bounded, single-owner ring with incremental extrema for trace-window. Do not retain it in immutable model history.",
+        "returns": "An empty mutable trace for push-sample!.",
+        "example": "(@ 4096)",
+        "signatures": [
+          [
+            "capacity"
+          ]
+        ],
+        "parameters": {
+          "capacity": {
+            "type": "integer",
+            "description": "Retain the newest 1 through 1048576 readings."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "push-sample!": {
+        "summary": "Append a strictly newer sample on the owner thread. Reuse completed blocks while the ring rolls forward.",
+        "returns": "The retained sample count.",
+        "example": "(@ readings 120 94)",
+        "signatures": [
+          [
+            "trace",
+            "x",
+            "y"
+          ]
+        ],
+        "parameters": {
+          "trace": {
+            "type": "live trace",
+            "description": "A live-trace with one writer and no simultaneous reads."
+          },
+          "x": {
+            "type": "number",
+            "description": "New finite timestamp."
+          },
+          "y": {
+            "type": "number or #f",
+            "description": "A finite reading or #f to begin a gap."
+          }
+        },
+        "since": "0.9.0"
       }
     },
     "moi-charts": {
@@ -1895,7 +1961,7 @@
       },
       "rows": {
         "summary": "Read raw source values in declaration order, even for hidden or clipped samples.",
-        "returns": "Rows for output/csv with name, source index, category, X, Y and radius.",
+        "returns": "Source rows with name, index, category, X, Y, radius and optional specialized fields for output/csv.",
         "example": "(@ report)",
         "signatures": [
           [
@@ -2036,6 +2102,195 @@
           }
         },
         "since": "0.8.0"
+      },
+      "candlesticks": {
+        "summary": "Show a price or measurement interval with a high-low wick and open-close body.",
+        "returns": "A series for chart or prepare.",
+        "example": "(@ \"Price\" '((0 24 33 19 29) (1 29 30 18 20)))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Unique series name, also used in selection messages."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Increasing (x open high low close) rows. High and low must enclose both open and close."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "ohlc": {
+        "summary": "Compare ordered observations with open, high, low and close ticks.",
+        "returns": "A series for chart or prepare.",
+        "example": "(@ \"Price\" '((0 24 33 19 29) (1 29 30 18 20)))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Unique series name, also used in selection messages."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Increasing (x open high low close) rows. High and low must enclose both open and close."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "box-plot": {
+        "summary": "Draw a five-number summary with whiskers, a quartile box and a median stroke.",
+        "returns": "A series for chart or prepare.",
+        "example": "(@ \"Pace\" '((0 5 6 8 10 14)))",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Unique series name, also used in selection messages."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Increasing X followed by minimum, lower quartile, median, upper quartile and maximum in order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "waterfall": {
+        "summary": "Accumulate signed changes from zero and label each step with its delta and new total.",
+        "returns": "A series for chart or prepare.",
+        "example": "(@ \"Change\" '(4 5 -2 6))",
+        "signatures": [
+          [
+            "name",
+            "changes",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Unique series name, also used in selection messages."
+          },
+          "changes": {
+            "type": "list",
+            "description": "Finite signed changes in source order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "histogram": {
+        "summary": "Count observations in equal-width intervals. The final bin includes the maximum. CSV preserves all originals. Use as the only series.",
+        "returns": "A series for chart or prepare.",
+        "example": "(@ \"Minutes\" '(10 20 12 30 16) 4)",
+        "signatures": [
+          [
+            "name",
+            "samples",
+            "bins",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Unique series name, also used in selection messages."
+          },
+          "samples": {
+            "type": "list",
+            "description": "Finite sample values. Constant data uses one centered bin."
+          },
+          "bins": {
+            "type": "integer",
+            "description": "From 1 to 4096 equal-width intervals."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and axis-side."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "heatmap": {
+        "summary": "Compare a matrix on automatic axes with row zero at the bottom. Use as the only series.",
+        "returns": "A series for chart or prepare.",
+        "example": "(@ \"Load\" '((1 3) (4 2)))",
+        "signatures": [
+          [
+            "name",
+            "matrix",
+            "options ..."
+          ]
+        ],
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Unique series name, also used in selection messages."
+          },
+          "matrix": {
+            "type": "list",
+            "description": "Nonempty equal-length rows of finite numbers. Inspection indices follow row-major order."
+          },
+          "options": {
+            "type": "series options",
+            "description": "Optional color and matrix-labels."
+          }
+        },
+        "since": "0.9.0"
+      },
+      "matrix-labels": {
+        "summary": "Name heatmap columns from left to right and rows from the bottom. Mirrored charts retain original sample identities.",
+        "returns": "A heatmap option.",
+        "example": "(@ '(\"Mon\" \"Tue\") '(\"AM\" \"PM\"))",
+        "signatures": [
+          [
+            "columns",
+            "rows"
+          ]
+        ],
+        "parameters": {
+          "columns": {
+            "type": "list",
+            "description": "One nonempty string per column."
+          },
+          "rows": {
+            "type": "list",
+            "description": "One nonempty string per row."
+          }
+        },
+        "since": "0.9.0"
       }
     },
     "moi-charts/output": {
@@ -2101,7 +2356,7 @@
         "parameters": {
           "rows": {
             "type": "list",
-            "description": "Rows returned by charts/rows."
+            "description": "Rows returned by charts/rows. Specialized data adds named columns after the six standard fields."
           }
         },
         "since": "0.8.0"

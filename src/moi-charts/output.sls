@@ -14,14 +14,34 @@
                                 (write-char c port)) v)
              (write-char #\" port)]
             [else (error 'csv "expected strings or numbers")]))
+    (define names
+      (fold-left
+        (lambda (cols row)
+          (unless (and (list? row) (memv (length row) '(6 7))) (error 'csv "expected chart rows"))
+          (if (null? (list-tail row 6)) cols
+              (fold-left
+                (lambda (prev pair)
+                  (let ([key (car pair)])
+                    (unless (member key '("open" "high" "low" "close" "min" "q1" "median" "q3" "max"
+                                          "start" "change" "value"))
+                      (error 'csv "unknown field" key))
+                    (if (member key prev) prev (append prev (list key)))))
+                cols (list-ref row 6))))
+        '() rows))
     (call-with-string-output-port
       (lambda (port)
-        (display "series,index,label,x,y,radius\r\n" port)
+        (display "series,index,label,x,y,radius" port)
+        (for-each (lambda (name) (write-char #\, port) (display name port)) names)
+        (display "\r\n" port)
         (for-each
           (lambda (row)
-            (unless (and (list? row) (= 6 (length row))) (error 'csv "expected chart rows"))
+            (define (more v) (write-char #\, port) (field v port))
             (field (car row) port)
-            (for-each (lambda (v) (write-char #\, port) (field v port)) (cdr row))
+            (for-each more (list-head (cdr row) 5))
+            (unless (null? names)
+              (let ([extra (if (= (length row) 7) (list-ref row 6) '())])
+                (for-each (lambda (name)
+                            (more (cond [(assoc name extra) => cdr] [else ""]))) names)))
             (display "\r\n" port))
           rows))))
   (define (xml s)

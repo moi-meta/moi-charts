@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Add candlesticks, OHLC ticks, box plots, histograms, labeled heatmaps and waterfall charts. Preserve original samples in exported tables and describe selected ranges for assistive technology.
+- Index immutable and live traces in blocks. Append to a bounded ring and query exact readings independently of display reduction.
+- Add Ranges, Stats and Balance to Motion and benchmark linked plots, million-point viewports, pointer queries and timer-to-paint delays.
+
 ## 0.8.0
 
 - Prepare reusable charts. Inspect points by position or select a visible sample by name and index without changing the model.

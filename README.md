@@ -1,8 +1,8 @@
 # moi-charts
 
-**0.8.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.8.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.8.0) · [Release notes](CHANGELOG.md)
+**0.9.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@0.9.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%400.9.0) · [Release notes](CHANGELOG.md)
 
-Export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones and training volume. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
+Export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones, training volume, interval ranges, session statistics and training balance. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
 [![Sleep and recovery in Motion](gallery/tests/baselines/recovery.png)](gallery/activity/dashboard.moi)
 
@@ -11,7 +11,7 @@ Export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-
 Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
 
 ```sh
-moi add moi-charts@0.8.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@0.9.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
@@ -122,6 +122,48 @@ Linear, log and calendar scales take an optional interval target from 1 to 64 (d
 - **Series.** Choose `:circle`, `:square`, `:diamond`, `:triangle` or `:none` with `point-shape`. Pass a radius from 1 to 12. Scatter points must stay visible. `line-style` takes a stroke width and an optional dash and gap in logical units. Use it on lines and radar. `gradient` takes two RGB colors for a bar, radar fill or the area below a line. Line backgrounds paint in series order before gridlines and marks.
 - **Interaction.** `(charts/animate :tween .24 :ease-out)` sets the duration in seconds and easing for interrupted legend changes. Easing can also be `:linear`, `:ease-in` or `:ease-in-out`. Reduced motion skips the transition.
 - **Custom details.** Add `(charts/tooltip-view (fn [series index text] (view/label :detail text)))` with `moi/view` imported. Allow 44 additional logical units for the 40-unit row and gap. The view follows committed selection through the model, including keyboard changes. Pair it with `(charts/tooltip :none)` to suppress the built-in visual readout. The chart still announces the selected value. For shared readings use `:shared`.
+
+## Show ranges and distributions
+
+[![Activity by day and hour, and changes in weekly load](gallery/tests/baselines/balance.png)](gallery/activity/dashboard.moi)
+
+In Motion select **Insights → Ranges**, **Stats** or **Balance**. Choose a reading with a pointer, touch or the arrow keys. Export each view, including the underlying observations. Use meaningful units in the title.
+
+```scheme
+(def shifts
+  (charts/prepare
+    (charts/title "Sessions by shift")
+    (charts/heatmap "Sessions" '((3 8 4) (9 1 5))
+      (charts/matrix-labels '("Mon" "Tue" "Wed") '("AM" "PM")))))
+
+(def tuesday-pm (charts/inspect-sample (charts/select-sample shifts "Sessions" 4)))
+;; The third element is (1 1 1), meaning column 1, row 1 and one session.
+```
+
+| Series in a chart | Input | Reading and export |
+| --- | --- | --- |
+| `(charts/candlesticks "Price" prices)`, `(charts/ohlc "Price" prices)` | Increasing `(x open high low close)`. High and low enclose both prices. | One row per interval. A candle body or two side ticks show open and close. |
+| `(charts/box-plot "Time" summaries)` | Increasing X. Each row is `(x min q1 median q3 max)` in nondecreasing value order. | Whiskers mark the supplied limits. Compute quartiles using the convention appropriate to the data. |
+| `(charts/waterfall "Load" '(12 -3 8))` | Signed changes from a zero start | Each stop reads the change. Export also preserves the start and running total. |
+| `(charts/histogram "Count" samples 12)` | Finite numbers, 1–4096 equal-width bins. Constant data uses one bin. | `(center count low high)`. Bins include the lower edge and only the last includes the maximum. CSV keeps every original value in order. |
+| `(charts/heatmap "Sessions" rows)` | Rectangular rows of finite numbers, first row at the bottom | `(column row value)` in row-major order. Color spans the matrix minimum to maximum. Mirroring keeps source indices. |
+
+Use histograms and heatmaps on their own. Heatmaps set both axes from the matrix. Use `matrix-labels` inside the heatmap for one name per column and row. Other interval series accept `color` and `axis-side`. See [the working examples](gallery/activity/dashboard.moi) for price ranges, session durations, summaries and net load.
+
+## Link live traces
+
+Import `moi-charts/scale`. Use `scale/prepare-trace` once for historical data or a bounded live index for frequent arrivals. A live index has one writer. Push only from an event handler or worker that owns it. Do not mutate it from a view or retain it as an immutable model snapshot. Publish new window lists and the selected raw reading together. Use `scale/stream` for small immutable histories.
+
+```scheme
+(def readings (scale/live-trace 65536))
+(scale/push-sample! readings 100 74)
+(scale/push-sample! readings 101 155)
+(scale/push-sample! readings 102 #f)
+(def displayed (scale/trace-window readings 100 102 320))
+(def selected (scale/trace-at readings 101))
+```
+
+Give each channel the same increasing time domain, zoom bounds and cursor X. `trace-at` returns the nearest original observation, choosing the earlier timestamp on a tie, or `#f` for an empty index. A missing reading is `(x #f)`. Old samples leave the ring at capacity. Blocks of 64 cache their extrema. Reduction never bridges gaps and may include a sample outside either edge so strokes reach the viewport. Build the plot with the full domain, apply `charts/viewport` for the zoom, and include the cursor sample when a reduced line must show its precise reading. [The linked fixture](tests/stream/main.ss) demonstrates this with two independent 65,536-sample channels.
 
 ## Inspect and extend a chart
 
@@ -451,3 +493,22 @@ Mixed-chart allocation grew by about 3%. GPU pacing varied across sessions and r
 ### Export benchmark in 0.8.0
 
 Set `MOI_CHART_EXPORT_BENCH=1` for the Motion screenshot suite. It encodes the same 960 × 540 frame three times, excluding capture and document I/O. Use a worker for encoding. To regenerate the built-in Latin atlas, run [the atlas fixture](tests/atlas.moi) as the screenshot entry in a disposable copy of Motion with `CHARTS_MASKS` set to the destination path. The [Outfit license](assets/outfit-ofl.txt) covers the masks.
+
+### Live data benchmarks in 0.9.0
+
+On the same Windows x64 Xeon E-2176M, Chez 10.4.1 reduced a million points to 320 columns in 2.75 ms and 101,033 Scheme bytes per window (100 queries after indexing). Looking up a raw reading averaged 492 ns across 100,000 queries. Appending to a full 65,536-sample ring averaged 113 ns and 32 bytes across 100,000 updates. The index trades extra retained memory for contiguous windows after wrapping.
+
+Repeat the release benchmark with each `MOI_CHART_CASE` below, using the default renderer and `--renderer gpu`. The control is a changing label. Linked renders two independently indexed 65,536-sample traces on one zoom and raw cursor. Each row is one run of 180 warmed intervals. Dispatch measures the timer handler entry to the paint callback. Pointer measures 500 synthetic calls to `locate` on a prepared chart after sampling. Neither measures physical input-to-display latency.
+
+| Renderer | Case | Mean build | P95 interval | P95 dispatch | P95 pointer | Bytes/paint |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Direct3D 11 | control | — | 17.00 ms | 1.10 ms | — | 10,211 |
+| Direct3D 11 | mixed | 1.32 ms | 17.95 ms | 5.32 ms | 94 µs | 707,266 |
+| Direct3D 11 | styled | 1.63 ms | 17.87 ms | 5.05 ms | 225 µs | 576,872 |
+| Direct3D 11 | linked | 1.10 ms | 17.91 ms | 6.34 ms | — | 691,910 |
+| SDL GPU | control | — | 30.50 ms | 1.94 ms | — | 12,221 |
+| SDL GPU | mixed | 1.52 ms | 30.78 ms | 6.73 ms | 259 µs | 708,899 |
+| SDL GPU | styled | 1.34 ms | 30.71 ms | 4.76 ms | 92 µs | 578,572 |
+| SDL GPU | linked | 0.80 ms | 30.50 ms | 7.06 ms | — | 693,545 |
+
+The SDL GPU control also exhibited long gaps with no chart. The control recorded 18 intervals above 25 ms and mixed recorded 36. This separates callback scheduling from construction cost but does not establish a driver or runtime cause. Recheck both on the target device.

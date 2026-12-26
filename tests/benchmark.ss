@@ -70,3 +70,20 @@
 (benchmark "UTC months including leap day" 20000
   (lambda (i) (calendar-ticks 1704067200 (+ 1714521600 i) 'month 6)))
 (benchmark "UTC labels" 20000 (lambda (i) (calendar-label (+ 1704067200 i))))
+
+(let ([trace (prepare-trace
+               (map (lambda (x) (list x (if (= x 714280) 9999 (mod x 125)))) (iota 1000000)))])
+  (benchmark "Million points to 320 columns" 100
+    (lambda (i)
+      (let ([ps (trace-window trace i 999999 320)])
+        (unless (and (<= (length ps) 1282) (member '(714280 9999) ps))
+          (error 'benchmark "extrema or size regression")))))
+  (benchmark "Million-point exact hit" 100000
+    (lambda (i) (trace-at trace (mod (* 93503 i) 1000000)))))
+(let ([trace (live-trace 65536)])
+  (do ([i 0 (+ 1 i)]) ((= i 65536)) (push-sample! trace i (mod i 99)))
+  (let ([x 65535])
+    (benchmark "Incremental append, 65536 retained" 100000
+      (lambda (i) (set! x (+ x 1)) (push-sample! trace x (mod i 99)))))
+  (benchmark "Live 65536-point window" 100
+    (lambda (i) (trace-window trace (+ 100000 i) 165536 320))))
