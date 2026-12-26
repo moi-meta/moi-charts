@@ -1,19 +1,19 @@
 {
   "name": "Chart Studio",
   "id": "org.moi.charts.studio",
-  "version": "0.1.1",
-  "versionCode": 2,
+  "version": "0.1.2",
+  "versionCode": 3,
   "executable": "ChartStudio",
   "androidIcon": "icon.png",
   "windowsIcon": "icon.ico",
   "dependencies": {
     "moi-charts": {
-      "source": "https://github.com/moi-meta/moi-charts/releases/download/v1.1.0/moi-charts-1.1.0.zip",
-      "sha256": "7309bd7d49e59248b06448ac4e1fd2341fc326d9c0f5b21d0d1f8f4fd5fe088e",
-      "version": "1.1.0",
+      "source": "https://github.com/moi-meta/moi-charts/releases/download/v1.2.0/moi-charts-1.2.0.zip",
+      "sha256": "f0f13b9818ff6619bc84ac11e4b783c61a331a98bacc567e6e19fc9541ae654e",
+      "version": "1.2.0",
       "constraints": {
         "sdk": {
-          "min": "2.7.0",
+          "min": "2.12.0",
           "before": "3.0.0"
         },
         "targets": [

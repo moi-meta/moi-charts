@@ -42,7 +42,7 @@
               (if (null? items) (text :none "    No charts found" 15 (minor s) #f)
                 (stack :items (map (fn [entry i] (at 12 (* i 43) (- w 24) 41 (tile s (car entry) #t)))
                     items (iota count)))))))
-        (at 24 (- h 45) (- w 36) 34 (text :version "moi-charts   1.1.0" 13 (minor s) #f)))))
+        (at 24 (- h 45) (- w 36) 34 (text :version "moi-charts   1.2.0" 13 (minor s) #f)))))
   (defview preview-card [s w h]
     (let* [pad (if (> w 440) 15 6) has-two (and (dual? s) (or s.second (eq? s.kind :stacked)))]
       (view/stack :preview :start :start
@@ -154,7 +154,7 @@
         (at 0 0 unit 44 (button s :copy "Copy" '(copy) #f :primary))
         (at (+ unit 8) 0 unit 44 (button s :save "Save .moi" '(save moi) #f :solid))
         (at (+ unit unit 16) 0 unit 44 (button s :share "Share" '(share) #f :solid))
-        (at 0 50 w 38 (text :notice (or s.notice "main.moi    /    moi-charts 1.1.0") 15 (minor s) #t))
+        (at 0 50 w 38 (text :notice (or s.notice "main.moi    /    moi-charts 1.2.0") 15 (minor s) #t))
         (at 0 94 w height
           (view/stack :code-panel :start :start
             (art :paper (fn [a b] (rect 0 0 a b 16 #x202035)))

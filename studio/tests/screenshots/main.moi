@@ -48,6 +48,7 @@
         (iota (max 0 (+ 1 (- (string-length str) n)))))))
   (def pie (fold-left change initial '((choose pie) (gap 3) (lift 0) (ring 2) (fade 0))))
   (def bar (fold-left change initial '((choose bar) (stripe 4) (glow 0))))
+  (expect (has? (source (change initial '(choose radar))) "(charts/line-style 3 8 6 -2)"))
   (expect (has? (source pie) "(charts/slice-gap 3)"))
   (expect (has? (source pie) "(charts/slice-expand 0)"))
   (expect (has? (source pie) "(charts/slice-outline 2)"))
