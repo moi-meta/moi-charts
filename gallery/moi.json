@@ -7,7 +7,7 @@
   "dependencies": {
     "moi-charts": {
       "source": "https://github.com/moi-meta/moi-charts/releases/download/v1.0.0/moi-charts-1.0.0.zip",
-      "sha256": "8fef063e3655c40f51c4680e1fad4268b5a5a4a2279ff52465364cdb877460ed",
+      "sha256": "62ef1254fe5e9fb2aeecc821d50b69fbb33432b8c96c97ad48c361420dbfab4a",
       "version": "1.0.0",
       "constraints": {
         "sdk": {

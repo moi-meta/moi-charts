@@ -51,3 +51,24 @@
     (expect (> (count (* 360 75) 0) 150)))
   (check (charts/candlesticks "OHLC" '((0 14 95 11 80)) (charts/color #xff2211)))
   (check (charts/histogram "Count" '(1 1 2 3) 2 (charts/color #xff2211))))
+
+(test "Sleep and recovery use distinct blue bars and mint markers"
+  (def plot
+    (charts/chart :recovery
+      (charts/bar-series "Sleep" '(7 8 6 9) (charts/color #x82abff))
+      (charts/line-series "Score" '(77 86 55 92)
+        (charts/axis-side :right)
+        (charts/color #x97ffbb)
+        (charts/point-shape :diamond 5)
+        (charts/curve :monotone))))
+  (def image (screen/screenshot plot 360 264 1 1 #f))
+  (defn count [i blue mint]
+    (if (>= i (* 360 240)) (list blue mint)
+      (let [g (bytevector-u8-ref image (+ 1 (* i 4)))
+            b (bytevector-u8-ref image (+ 2 (* i 4)))]
+        (count (+ i 1)
+          (if (> (- b g) 45) (+ blue 1) blue)
+          (if (> (- g b) 45) (+ mint 1) mint)))))
+  (def pixels (count (* 360 64) 0 0))
+  (expect (> (car pixels) 500))
+  (expect (> (cadr pixels) 50)))

@@ -76,6 +76,8 @@ Save this as `main.moi`. Hover or tap a bar or point, or use Tab and the arrow k
       (charts/color #x82abff))
     (charts/line-series "Score" '(77 86 55 92)
       (charts/axis-side :right)
+      (charts/color #x97ffbb)
+      (charts/point-shape :diamond 5)
       (charts/curve :monotone))
     (charts/selection state.name state.index
       (fn [name i] (list :pick name i)))
