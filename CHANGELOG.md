@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Set the starting phase of dashed lines and radar outlines with a fourth `line-style` argument. A dash that crosses a corner keeps its join, including the closing edge of a radar chart.
+- Use moi 2.12.0 geometry for live rendering, SVG and PNG. Older SDKs can keep the 1.1.0 pin.
+
 ## 1.1.0
 
 - Close default gaps between slices and remove the default bar stripe. Configure gap, expansion, outline and the inset bar indicator independently.

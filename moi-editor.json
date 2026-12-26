@@ -1910,9 +1910,9 @@
         "since": "0.7.0"
       },
       "line-style": {
-        "summary": "Set the line width and an optional repeating dash pattern. Dash phase continues through vertices.",
+        "summary": "Set a solid width or a repeating dash and gap for lines and radar. Since 1.2.0, an optional phase shifts the pattern through corners and the closing edge. Each disconnected run starts fresh. SVG and PNG use the same cuts.",
         "returns": "A line or radar series option.",
-        "example": "(@ 2 7 4)",
+        "example": "(@ 2 7 4 -2)",
         "signatures": [
           [
             "width"
@@ -1921,6 +1921,12 @@
             "width",
             "dash",
             "gap"
+          ],
+          [
+            "width",
+            "dash",
+            "gap",
+            "phase"
           ]
         ],
         "parameters": {
@@ -1935,6 +1941,10 @@
           "gap": {
             "type": "number",
             "description": "Blank length from 1 to 1024."
+          },
+          "phase": {
+            "type": "number",
+            "description": "Logical distance into the pattern, from -1000000 to 1000000. Defaults to zero. Negative values wrap."
           }
         },
         "since": "0.7.0"

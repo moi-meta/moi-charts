@@ -1,6 +1,6 @@
 # moi-charts
 
-**1.1.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.1.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%401.1.0) · [Release notes](CHANGELOG.md)
+**1.2.0** for [moi 2.12](https://github.com/moi-meta/moi/releases/tag/v2.12.0) · [API reference](https://moi-meta.github.io/moi/v2.12.0/#moi-charts@1.2.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%401.2.0) · [Release notes](CHANGELOG.md)
 
 Explore nine [interactive guides](#interactive-guides), export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones, training volume, interval ranges, session statistics and training balance. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
@@ -12,10 +12,10 @@ Open [Chart Studio](studio) to search 22 presets, edit values, replay a transiti
 
 ## Install
 
-Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
+Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. Version 1.2 requires SDK 2.12.0 or later. Keep moi-charts 1.1.0 on SDK 2.7–2.11.
 
 ```sh
-moi add moi-charts@1.1.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@1.2.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
@@ -24,12 +24,12 @@ Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS 
 
 ## Using 1.x
 
-The public API consists of the documented exports of `moi-charts`, `moi-charts/scale` and `moi-charts/output`. See [all 106 entries](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.1.0), including signatures, return values, examples and source links. In a project with restored dependencies, type a qualified call such as `charts/heatmap` in VS Code or Zed. Hover for its contract or use Go to Definition to follow the implementation.
+The public API consists of the documented exports of `moi-charts`, `moi-charts/scale` and `moi-charts/output`. See [all 106 entries](https://moi-meta.github.io/moi/v2.12.0/#moi-charts@1.2.0), including signatures, return values, examples and source links. In a project with restored dependencies, type a qualified call such as `charts/heatmap` in VS Code or Zed. Hover for its contract or use Go to Definition to follow the implementation.
 
 - A patch can correct a bug within a documented contract. Minor versions may add exports, series, options and overloads. A breaking change to a supported signature, required argument, callback, event, documented return shape, coordinate convention, CSV field or supported SDK range requires a new major version. Prefer qualified imports so additive names never shadow app code.
 - Use series names and original zero-based indices for selection. Name changes are data changes. Keep the same view key across updates. Use Unix seconds for calendar coordinates, elapsed values for duration axes and explicit units on both value axes.
 - Treat prepared objects, caches, scene internals and the internal drawing commands in snapshots as opaque. Hand snapshots to the output library. Exact pixels, line wrapping, tick choices, allocation counts and animation timings can change. Keep raw samples if you need to repeat an analysis.
-- Upgrade a pinned dependency with `moi update moi-charts@1.1.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json`. Read the pin diff, restore dependencies and run your tests before committing. Migration trials compiled the unmodified gallery sources from every 0.1.0–0.9.0 minor release with 1.0.0 on SDK 2.7. Their 114 test cases ran in disposable copies. The 0.1–0.8 suites generated fresh screenshots in those copies. The 0.9.0 gallery also matched its original 40 baselines. Projects on older SDKs can keep their existing package.
+- Upgrade a pinned dependency with `moi update moi-charts@1.2.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json`. Read the pin diff, restore dependencies and run your tests before committing. Migration trials compiled the unmodified gallery sources from every 0.1.0–0.9.0 minor release with 1.0.0 on SDK 2.7. Their 114 test cases ran in disposable copies. The 0.1–0.8 suites generated fresh screenshots in those copies. The 0.9.0 gallery also matched its original 40 baselines. Projects on older SDKs can keep their existing package.
 - Keep the 0.x `trend`, `columns`, `timeline` or canvas calls where they fit. For example, a painter taking `(values area paint progress)` still works. Move to `chart` for several series, a legend or export. Use `prepare` when actions and rendering should share a scene. No app-wide rewrite is needed.
 
 ## Interactive guides
@@ -160,7 +160,7 @@ In a view with `moi-charts:charts` imported, use an automatic value scale and pa
   (charts/line-series "Power" '((1 780) (10 620) (60 415) (300 322))
     (charts/color #x81afff)
     (charts/point-shape :diamond 5)
-    (charts/line-style 2 7 4)
+    (charts/line-style 2 7 4 -2)
     (charts/gradient #x81afff #x1a1d29)))
 ```
 
@@ -175,7 +175,7 @@ In a view with `moi-charts:charts` imported, use an automatic value scale and pa
 Linear, log and calendar scales take an optional interval target from 1 to 64 (default 4), then an optional one-argument string formatter. Automatic bounds can add an interval. An explicit `axis` replaces both arguments and provides the limits, interval count and formatter. Calendar ticks stay aligned inside that window. Value axes on opposite sides have independent tick counts. Formatters receive data values, including the original reading in a tooltip. Use `moi-charts/scale` for pure `linear-ticks`, `log-ticks`, `calendar-ticks` and `calendar-label` calculations outside a view.
 
 - **Guides and labels.** `grid-lines` accepts `:x`, `:y`, `:both` or `:none` and an optional RGB color. Radar uses X for spokes and Y for rings. `tick-style` takes a size from 8 to 48 and an optional RGB color. The default follows theme caption size. The chart measures text and skips labels that would overlap, including in [right-to-left layouts](gallery/tests/baselines/rtl-large.png).
-- **Series.** Choose `:circle`, `:square`, `:diamond`, `:triangle` or `:none` with `point-shape`. Pass a radius from 1 to 12. Scatter points must stay visible. `line-style` takes a stroke width and an optional dash and gap in logical units. Use it on lines and radar. `gradient` takes two RGB colors for a bar, radar fill or the area below a line. Line backgrounds paint in series order before gridlines and marks.
+- **Series.** Choose `:circle`, `:square`, `:diamond`, `:triangle` or `:none` with `point-shape`. Pass a radius from 1 to 12. Scatter points must stay visible. `line-style` takes a stroke width and an optional dash and gap in logical units. Use it on lines and radar. The optional fourth argument advances into the pattern by up to 1,000,000 logical units in either direction. For example, `(charts/line-style 2 7 4 -2)` starts with two units of gap. Phase follows the [canvas iterator](https://github.com/moi-meta/moi/blob/v2.12.0/docs/canvas.md#shape-clips-and-dashes) through corners, curve samples and radar closure. Each new run after missing data starts at the configured phase. PNG and SVG share these paths with live charts. `gradient` takes two RGB colors for a bar, radar fill or the area below a line. Line backgrounds paint in series order before gridlines and marks.
 - **Interaction.** `(charts/animate :tween .24 :ease-out)` sets the duration in seconds and easing for interrupted legend changes. Easing can also be `:linear`, `:ease-in` or `:ease-in-out`. Reduced motion skips the transition.
 - **Custom details.** Add `(charts/tooltip-view (fn [series index text] (view/label :detail text)))` with `moi/view` imported. Allow 44 additional logical units for the 40-unit row and gap. The view follows committed selection through the model, including keyboard changes. Pair it with `(charts/tooltip :none)` to suppress the built-in visual readout. The chart still announces the selected value. For shared readings use `:shared`.
 
@@ -488,7 +488,7 @@ Use `(import moi-charts/scale)` for pure host calculations. `scale/series` is th
 
 ## Try Motion
 
-Clone this repository and run the [gallery](gallery/main.moi) with moi 2.7.0. Select a day, open **Run details** and choose a sampling interval. Pinch or use **−** and **+**, then drag the green overview to pan. **Range** starts a selection at the pinned time. Move to a second reading on either chart to shade the interval. **Reset** returns to the full 36 minutes.
+Clone this repository and run the [gallery](gallery/main.moi) with moi 2.12.0. Select a day, open **Run details** and choose a sampling interval. Pinch or use **−** and **+**, then drag the green overview to pan. **Range** starts a selection at the pinned time. Move to a second reading on either chart to shade the interval. **Reset** returns to the full 36 minutes.
 
 **Replay** feeds one simulated five-second reading every quarter second, retaining the latest ten minutes. Scrubbing pauses playback. **Resume** follows the latest value again. See the [narrow range](gallery/tests/baselines/narrow.png) and [rolling window](gallery/tests/baselines/replay.png). The gallery uses illustrative data and the [Outfit font license](gallery/assets/fonts/outfit-OFL.txt). Only package code, documentation and metadata ship in the ZIP.
 

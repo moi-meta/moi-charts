@@ -104,7 +104,7 @@
     (legend ("position") ("position" "hidden" "toggle"))
     (line ("values" "area" "paint" "progress"))
     (line-series ("name" "samples" "options ..."))
-    (line-style ("width") ("width" "dash" "gap"))
+    (line-style ("width") ("width" "dash" "gap") ("width" "dash" "gap" "phase"))
     (linear-scale ("options ..."))
     (locate ("sc" "width" "height" "direction" "x" "y"))
     (log-scale ("options ..."))

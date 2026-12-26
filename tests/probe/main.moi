@@ -378,6 +378,8 @@
   (expect-raises error? (charts/y-axis :left (charts/calendar-scale :year)))
   (expect-raises error? (charts/grid-lines :invalid))
   (expect-raises error? (charts/line-style 2 0 1))
+  (expect-raises error? (charts/line-style 2 4 2 +nan.0))
+  (expect-raises error? (charts/line-style 2 4 2 -1000001))
   (expect-raises error? (charts/point-shape :star))
   (expect-raises error? (charts/scatter-series "P" '((1 1)) (charts/point-shape :none)))
   (expect-raises error? (charts/gradient 0 -1))
@@ -418,6 +420,21 @@
   (expect (contains-text? markup "linearGradient"))
   (expect (contains-text? markup "Peak"))
   (expect (contains-text? markup "Goal")))
+
+(test "Dash phase wraps identically in PNG and SVG and keeps closed radar joins"
+  (defn picture [style]
+    (charts/snapshot
+      (charts/prepare (charts/radar "Fit" '(6 8 5 7) style (charts/point-shape :none)))
+      240 180 :ltr))
+  (def a (picture (charts/line-style 2 13 7 -4)))
+  (def b (picture (charts/line-style 2 13 7 16)))
+  (def c (picture (charts/line-style 2 13 7)))
+  (expect (output/svg a) => (output/svg b))
+  (expect (bytevector=? (output/png a) (output/png b)))
+  (expect (not (equal? (output/svg c) (output/svg b))))
+  (expect (not (bytevector=? (output/png c) (output/png b))))
+  (expect (output/svg c) => (output/svg (picture (charts/line-style 2 13 7 0))))
+  (expect (picture (charts/line-style 2 1024 5)) => (picture (charts/line-style 2))))
 
 (test "Price intervals, summaries and deltas retain raw values"
   (def bars '((0 35 48 32 41) (1 41 44 31 33)))

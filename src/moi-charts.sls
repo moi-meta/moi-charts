@@ -983,14 +983,16 @@
        (make-clause 'point-shape (cons shape radius))]))
   (define line-style
     (case-lambda
-      [(width) (line-style width #f #f)]
-      [(width dash gap)
+      [(width) (line-style width #f #f 0)]
+      [(width dash gap) (line-style width dash gap 0)]
+      [(width dash gap phase)
        (unless (and (finite-number? width) (<= .5 width 16)
-                    (or (and (not dash) (not gap))
+                    (finite-number? phase) (<= -1000000 phase 1000000)
+                    (or (and (not dash) (not gap) (zero? phase))
                         (and (finite-number? dash) (finite-number? gap)
                              (<= 1 dash 1024) (<= 1 gap 1024))))
-         (error 'line-style "expected width 0.5 to 16 and optional dash and gap lengths 1 to 1024"))
-       (make-clause 'line-style (list width dash gap))]))
+         (error 'line-style "expected width 0.5–16, optional dash and gap 1–1024, phase within ±1000000"))
+       (make-clause 'line-style (list width (and dash (canvas/dash-pattern dash gap phase))))]))
   (define (gradient start end)
     (unless (and (color? start) (color? end)) (error 'gradient "expected two RGB colors"))
     (make-clause 'gradient (cons start end)))
@@ -1530,32 +1532,16 @@
                                           (list (- x r) (+ y r))) paint)]
       [(none) (void)]
       [else (dot x y r paint)]))
-  ;; Continue dash phase across corners and interpolation samples. Segment
-  ;; lengths are in local view units, independent of pixel density.
+  ;; The same visible runs feed the renderer and both snapshot exporters.
   (define (stroke-series s points paint width closed?)
     (let* ([style (series-style s 'line-style #f)]
-           [width (if style (car style) width)] [dash (and style (cadr style))])
-      (cond
-        [(or (null? points) (null? (cdr points))) (void)]
-        [(not dash) (if closed? (draw-stroke points width paint 'round 'round #t)
-                         (path points width paint))]
-        [else
-         (let ([gap (caddr style)])
-           (let loop ([xs (if closed? (append points (list (car points))) points)]
-                      [on? #t] [remaining dash])
-             (unless (null? (cdr xs))
-               (let* ([a (car xs)] [b (cadr xs)] [dx (- (car b) (car a))] [dy (- (cadr b) (cadr a))]
-                      [len (sqrt (+ (* dx dx) (* dy dy)))])
-                 (let split ([pos 0] [on? on?] [remaining remaining])
-                   (if (< (- len pos) 1e-6) (loop (cdr xs) on? remaining)
-                       (let* ([step (min remaining (- len pos))] [next (+ pos step)])
-                         (when (and on? (> step 1e-6))
-                           (draw-line (+ (car a) (* dx (/ pos len))) (+ (cadr a) (* dy (/ pos len)))
-                                        (+ (car a) (* dx (/ next len))) (+ (cadr a) (* dy (/ next len)))
-                                        width paint))
-                         (if (>= step remaining)
-                             (split next (not on?) (if on? gap dash))
-                             (loop (cdr xs) on? (- remaining step))))))))))])))
+           [width (if style (car style) width)] [pattern (and style (cadr style))])
+      (define (draw run loop?)
+        (if loop? (draw-stroke run width paint 'round 'round #t)
+            (path run width paint)))
+      (when (and (pair? points) (pair? (cdr points)))
+        (if pattern (canvas/for-each-dash points pattern closed? draw)
+            (draw points closed?)))))
   (define (under-line points bottom fill)
     ;; Limit each polygon to the canvas path budget, sharing the edge.
     (define (chunk reverse-points)
