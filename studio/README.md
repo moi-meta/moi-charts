@@ -1,10 +1,12 @@
-# Chart Studio 0.1.0
+# Chart Studio 0.1.1
 
 Edit a chart and take its source into a moi project. The playground uses the published moi-charts 1.1.0 package. All datasets, including the live market and sensor feeds, are simulated locally.
 
 [![Bar chart with the style inspector](tests/baselines/bar.png)](lab/inspector.moi)
 
-From this directory with moi 2.7.0 or a compatible 2.x SDK on PATH, run the following.
+The source panel uses [measured text](https://github.com/moi-meta/moi/blob/v2.11.0/docs/views.md#multiline-text) to reflow each line when the window or system font scale changes. Copy, Save and Share use the original source.
+
+From this directory with moi 2.11.0 or a later 2.x SDK on PATH, run the following.
 
 ```sh
 moi deps .

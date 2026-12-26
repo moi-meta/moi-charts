@@ -5,6 +5,7 @@
     (open lab/paint)
     (open lab/plot)
     (open lab/inspector)
+    moi/ui
     moi/view
     moi/layout
     moi/canvas
@@ -136,30 +137,29 @@
                 (stack :grid
                   (map (fn [entry i] (at (* (mod i cols) span) (* (div i cols) step) (- span 12) (if compact 50 140)
                         (tile s (car entry) compact))) items (iota count))))))))))
-  (defn wrap-lines [str max-len]
-    (let loop [a 0 b 0 cut 0 rows '()]
-      (cond
-        (when (= b (string-length str)) => (reverse (cons (substring str a b) rows)))
-        (when (char=? (string-ref str b) #\newline) => (loop (+ b 1) (+ b 1) 0 (cons (substring str a b) rows)))
-        (when (= (- b a) max-len)
-          => (let [end (if (> cut (+ a 8)) cut b)] (loop end end 0 (cons (substring str a end) rows))))
-        (else => (loop a (+ b 1) (if (char=? (string-ref str b) #\space) (+ 1 b) cut) rows)))))
+  (defview source-lines [program]
+    ;; Style each source line once. The SDK fits it to the actual font and width.
+    (let [port (open-input-string program)]
+      (let loop [i 0 rows '()]
+        (let [line (get-line port)]
+          (if (eof-object? line)
+            (apply view/column :listing 0 :start (reverse rows))
+            (let* [empty (string=? line "") form (and (not empty) (char=? (string-ref line 0) #\())]
+              (loop (+ i 1)
+                (cons (ui/text (if empty " " line) (key i) (font-size :body)
+                    (wrap :grapheme) (align :left) (color (if form #xb5a6ff #xedeafc))) rows))))))))
   (defview code [s w h]
-    (let* [lines (wrap-lines (source s) (max 16 (exact (floor (/ (- w 45) 8.5)))))
-        height (- h 106) panel (max height (+ 34 (* 23 (length lines)))) unit (/ (- w 16) 3)]
+    (let [height (- h 106) unit (/ (- w 16) 3)]
       (view/stack :snippet :start :start
         (at 0 0 unit 44 (button s :copy "Copy" '(copy) #f :primary))
         (at (+ unit 8) 0 unit 44 (button s :save "Save .moi" '(save moi) #f :solid))
         (at (+ unit unit 16) 0 unit 44 (button s :share "Share" '(share) #f :solid))
         (at 0 50 w 38 (text :notice (or s.notice "main.moi    /    moi-charts 1.1.0") 15 (minor s) #t))
         (at 0 94 w height
-          (view/scroll-view :source
-            (view/size w panel (art :code-text (fn [a b]
-                  (rect 0 0 a b 16 #x202035)
-                  (for-each (fn [line i] (unless (string=? line "")
-                        (word 16 (+ 24 (* i 23)) 15 line regular
-                          (if (char=? (string-ref line 0) #\() #xb5a6ff #xedeafc) 0)))
-                    lines (iota (length lines)))))))))))
+          (view/stack :code-panel :start :start
+            (art :paper (fn [a b] (rect 0 0 a b 16 #x202035)))
+            (view/content-padding 16
+              (view/scroll-view :source (source-lines (source s)))))))))
   (defview export-panel [s w h]
     (let [items (append (if (standard? s) '((png "PNG image" "1200 × 700") (svg "SVG vector" "Scalable")) '())
           '((csv "CSV table" "Plotted rows") (moi "moi source" "main.moi")))]
