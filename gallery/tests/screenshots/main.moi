@@ -236,3 +236,32 @@
     '(6 7 8))
   (expect (length (export-data (reduce initial '(report 7)) :primary :csv)) => 27)
   (expect (length (export-data (reduce initial '(report 8)) :primary :csv)) => 42))
+
+(test "Interactive guides select real observations and restore previous filters"
+  (def box (layout/bounds 0 0 1120 794))
+  (defn page [s] (dashboard s box box))
+  (defn reading [t] (view/node-description (screen/node t :primary)))
+  (for-each (fn [id first second]
+      (let* [s (reduce initial (list :report id))
+             tree (screen/mount (page s) 1120 794)
+             before (reading tree)
+             a (reduce s (screen/tap! tree :guide .2))]
+        (screen/render! tree (page a) 1120 794)
+        (expect (contains-text? (reading tree) first))
+        (let [b (reduce a (screen/tap! tree :guide .5))]
+          (screen/render! tree (page b) 1120 794)
+          (expect (contains-text? (reading tree) second))
+          (screen/render! tree (page (reduce b (screen/tap! tree :guide .8))) 1120 794)
+          (expect (reading tree) => before))))
+    (iota 9) '("972" "72" "144" "6.4" "14" "93" "174" "Count 6" "44")
+             '("648" "58" "135" "93" "3" "120" "98" "Count 2" "41"))
+  (def hidden (reduce (reduce initial '(report 8)) '(toggle-group primary "Minutes")))
+  (def a (reduce hidden '(guide)))
+  (def b (reduce a '(guide)))
+  (def t (screen/mount (page (reduce b '(guide))) 1120 794))
+  (expect (screen/role t :primary) => :label)
+  (screen/render! t (page (reduce b '(observe primary "Minutes" 0))) 1120 794)
+  (expect (contains-text? (reading t) "Mon"))
+  (expect (view/node-name (screen/node t :guide)) => "Guide")
+  (render "guide" a 1120 794 1)
+  (render "guide-phone" (reduce b '(mode)) 320 1240 1))

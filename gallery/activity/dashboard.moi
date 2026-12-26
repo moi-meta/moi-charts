@@ -45,6 +45,7 @@
     .rates #f
     .overview #f
     .report #f
+    .guide #f
     .primary '("Calories" 0)
     .secondary '("Calories" 0)
     .primary-hidden '()
@@ -69,8 +70,11 @@
     (State-update s {.mark #f .playing #f .beats #f .rates #f .end #f .limits '(0 2160)}))
   (defevent handle [s event]
     (on :report [i]
-      => (State-update s {.report i .notice #f .playing #f .primary '("Calories" 0) .secondary '("Calories" 0)
+      => (State-update s {.report i .guide #f .notice #f .playing #f .primary '("Calories" 0) .secondary '("Calories" 0)
            .primary-hidden '() .secondary-hidden '()}))
+    (on :guide []
+      when s.report
+      => (State-update s {.guide (case s.guide [(#f) 0] [(0) 1] [else #f])}))
     (on :observe [key name i]
       => (if (eq? key :primary) (State-update s {.primary (list name i)})
            (State-update s {.secondary (list name i)})))
@@ -336,7 +340,9 @@
       (State-update s {.pulse (session s #t) .energy (session s #f) .overview preview})))
   (def initial (prepare (State-new {})))
   (defn reduce [s event]
-    (let* [next (handle s event)
+    (let* [takeover (and s.guide (pair? event) (memq (car event) '(observe toggle-group))
+                      (eq? (cadr event) :primary))
+        next (handle (if takeover (State-update (preview s) {.guide #f}) s) event)
         fresh (or (not (= s.day next.day)) (not (= s.week next.week))
           (not (eq? s.dense next.dense)) (not (eq? s.light next.light)) (not (eqv? s.end next.end)))
         state (if fresh (prepare next) next)
@@ -457,6 +463,32 @@
     "Highest speed in the final interval" "Average sleep this week" "14 minutes in the aerobic zone"
     "Total distance from January to June" "Peak during Wednesday intervals"
     "Session length and pace distribution" "Net change in weekly training load"))
+  ;; The guide only previews a selection. Finishing restores the reader's
+  ;; position and filters. A manual selection takes over immediately.
+  (def walkthroughs
+    '((("Carbs · 45%" "Slice size shows energy share" "Calories" 0)
+       ("Fat · 30%" "Use arrows to compare slices" "Calories" 1))
+      (("Power · 72" "Outer points mean higher scores" "Now" 2)
+       ("Power · 58" "Compare the dashed outline" "Last" 2))
+      (("144 bpm" "Run speed is 8.8 km/h" "Run" 2)
+       ("135 bpm" "Same speed, a lower heart rate" "Run" 3))
+      (("6.4 hours" "Wednesday’s bar reads on the left" "Sleep" 2)
+       ("93 points" "Read Saturday’s line on the right" "Score" 5))
+      (("14 minutes" "A longer radius means more time" "Time" 2)
+       ("3 minutes" "Tap any wedge to compare" "Time" 4))
+      (("93 km" "April crosses the dashed goal" "Run" 3)
+       ("120 km" "June ends 30 km over goal" "Run" 5))
+      (("174 bpm" "The thin tip marks the peak" "BPM" 2)
+       ("98 bpm" "Tuesday ends below its start" "BPM" 1))
+      (("6 sessions" "40 to under 47.5 minutes" "Sessions" 4)
+       ("2 sessions" "The last bin includes 70 minutes" "Sessions" 7))
+      (("44 minutes" "Tuesday, 16h to 20h" "Minutes" 29)
+       ("41 minutes" "Sunday, 04h to 08h" "Minutes" 13))))
+  (defn guide-step [s]
+    (and s.guide (list-ref (list-ref walkthroughs s.report) s.guide)))
+  (defn preview [s]
+    (let [step (guide-step s)]
+      (if step (State-update s {.primary (cddr step) .primary-hidden '()}) s)))
   (defn page-name [s] (list-ref headings s.report))
   (defn switch-name [names name]
     (if (member name names) (remove name names) (cons name names)))
@@ -489,7 +521,9 @@
         (disk 18 20 5 (blue s))
         (word 32 20 14 text bold (ink s) 0)
         (word (- w 12) 20 13 (canvas/fit-text description 13 regular (- w 125)) regular (muted s) 1))))
-  (defn report-left [s]
+  (defn report-left [state]
+    (left-chart (preview state)))
+  (defn left-chart [s]
     (case s.report
       [(0)
         (report-chart s :primary "Energy by nutrient"
@@ -651,7 +685,10 @@
     (let* [band (if wide 44 144) y (+ 94 band) top (+ y (if wide 116 102))
         width (if wide (* .5 (- w gap)) w) height (if wide 434 374)
         second (if wide top (+ top height gap 54))
-        headline (list-ref highlights s.report) note (list-ref notes s.report)]
+        step (guide-step s)
+        headline (if step (car step) (list-ref highlights s.report))
+        note (if step (cadr step) (list-ref notes s.report))
+        next (case s.guide [(#f) "Guide"] [(0) "Next"] [else "Done"])]
       (view/on-back '(report #f)
         (view/scroll-view :reports
           (view/size w (+ second height 74)
@@ -668,10 +705,13 @@
                   (view/label :stat (string-append headline ", " note))
                   (rect 0 0 width height 21 (surface s))
                   (rect 15 18 4 (- height 36) 2 (lime s))
-                  (word 32 (if wide 48 32) (if wide 35 26) headline bold (lime s) 0)
-                  (word (if wide (- width 24) 32) (if wide 50 62) (if wide 18 14)
-                    (canvas/fit-text note (if wide 18 14) regular (- width 42))
+                  (word 32 (if wide 48 28) (if wide 35 24)
+                    (canvas/fit-text headline (if wide 35 24) bold (- width 126)) bold (lime s) 0)
+                  (word (if wide (- width 126) 32) (if wide 50 64) (if wide 18 14)
+                    (canvas/fit-text note (if wide 18 14) regular (if wide (- width 506) (- width 42)))
                     regular (ink s) (if wide 1 0))))
+              (at (- w 90) (+ y (if wide 28 5)) 80 44
+                (action s :guide next '(guide) #t))
               (at 0 top width height (charts/chart :primary (report-left s)))
               (at 0 (+ top height 6) width 44 (export-row s :primary width))
               (at (if wide (+ width gap) 0) second width height (charts/chart :secondary (report-right s)))
