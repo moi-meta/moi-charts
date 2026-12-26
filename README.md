@@ -1,6 +1,6 @@
 # moi-charts
 
-**1.0.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.0.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%401.0.0) · [Release notes](CHANGELOG.md)
+**1.1.0** for [moi 2.7](https://github.com/moi-meta/moi/releases/tag/v2.7.0) · [API reference](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.1.0) · [Registry](https://moi-meta.github.io/moi-registry/?package=moi-charts%401.1.0) · [Release notes](CHANGELOG.md)
 
 Explore nine [interactive guides](#interactive-guides), export reports from [Motion](gallery/main.moi) or [extend a chart](#inspect-and-extend-a-chart) with custom markers, axes and overlays. Open **Insights** in Motion to compare nutrition, fitness, pace, recovery, heart rate zones, training volume, interval ranges, session statistics and training balance. In **Run details**, pinch either plot to explore a run. Move both fingers to pan. Tap a heart rate reading to see energy at the same instant, or select a range and compare the two curves. The views share your model, take keyboard and touch input, and respect reduced motion. The package uses Scheme and the moi canvas. It adds no native plugin, network requests or permissions.
 
@@ -11,7 +11,7 @@ Explore nine [interactive guides](#interactive-guides), export reports from [Mot
 Use the [public catalog](https://moi-meta.github.io/moi-registry/) from your project. The snapshot shipped with SDK 2.7.0 predates this release.
 
 ```sh
-moi add moi-charts@1.0.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
+moi add moi-charts@1.1.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json
 ```
 
 Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS Code and Zed help. For a preview or earlier project use `moi update` with the same version and registry. The original painters keep their four arguments. Use `line` for the preview's zero-based sparkline behavior.
@@ -20,12 +20,12 @@ Commit `moi.json`. Run `moi deps .` after cloning to restore the pin and its VS 
 
 ## Using 1.x
 
-The public API consists of the documented exports of `moi-charts`, `moi-charts/scale` and `moi-charts/output`. See [all 100 entries](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.0.0), including signatures, return values, examples and source links. In a project with restored dependencies, type a qualified call such as `charts/heatmap` in VS Code or Zed. Hover for its contract or use Go to Definition to follow the implementation.
+The public API consists of the documented exports of `moi-charts`, `moi-charts/scale` and `moi-charts/output`. See [all 106 entries](https://moi-meta.github.io/moi/v2.7.0/#moi-charts@1.1.0), including signatures, return values, examples and source links. In a project with restored dependencies, type a qualified call such as `charts/heatmap` in VS Code or Zed. Hover for its contract or use Go to Definition to follow the implementation.
 
 - A patch can correct a bug within a documented contract. Minor versions may add exports, series, options and overloads. A breaking change to a supported signature, required argument, callback, event, documented return shape, coordinate convention, CSV field or supported SDK range requires a new major version. Prefer qualified imports so additive names never shadow app code.
 - Use series names and original zero-based indices for selection. Name changes are data changes. Keep the same view key across updates. Use Unix seconds for calendar coordinates, elapsed values for duration axes and explicit units on both value axes.
 - Treat prepared objects, caches, scene internals and the internal drawing commands in snapshots as opaque. Hand snapshots to the output library. Exact pixels, line wrapping, tick choices, allocation counts and animation timings can change. Keep raw samples if you need to repeat an analysis.
-- Upgrade a pinned dependency with `moi update moi-charts@1.0.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json`. Read the pin diff, restore dependencies and run your tests before committing. Migration trials compiled the unmodified gallery sources from every 0.1.0–0.9.0 minor release with 1.0.0 on SDK 2.7. Their 114 test cases ran in disposable copies. The 0.1–0.8 suites generated fresh screenshots in those copies. The 0.9.0 gallery also matched its original 40 baselines. Projects on older SDKs can keep their existing package.
+- Upgrade a pinned dependency with `moi update moi-charts@1.1.0 --registry https://moi-meta.github.io/moi-registry/registry-sdk2.json`. Read the pin diff, restore dependencies and run your tests before committing. Migration trials compiled the unmodified gallery sources from every 0.1.0–0.9.0 minor release with 1.0.0 on SDK 2.7. Their 114 test cases ran in disposable copies. The 0.1–0.8 suites generated fresh screenshots in those copies. The 0.9.0 gallery also matched its original 40 baselines. Projects on older SDKs can keep their existing package.
 - Keep the 0.x `trend`, `columns`, `timeline` or canvas calls where they fit. For example, a painter taking `(values area paint progress)` still works. Move to `chart` for several series, a legend or export. Use `prepare` when actions and rendering should share a scene. No app-wide rewrite is needed.
 
 ## Interactive guides
@@ -108,6 +108,35 @@ Save this as `main.moi`. Hover or tap a bar or point, or use Tab and the arrow k
 - **Zoom.** For Cartesian X windows use `(charts/zoom :horizontal)`. Your reducer receives `(chart-zoom key factor old-x new-x)` or supply a callback taking the last three arguments. The midpoints are local logical X coordinates. Apply the factor to your domain and update the window via `x-axis`. Add accessible controls for zoom and reset. The specialized timeline wrapper below supplies normalized anchors.
 
 [Motion Insights](gallery/activity/dashboard.moi) demonstrates [nutrition](gallery/tests/baselines/nutrition.png), [fitness](gallery/tests/baselines/fitness.png), [running](gallery/tests/baselines/pace.png), [recovery](gallery/tests/baselines/recovery.png) [zones](gallery/tests/baselines/zones.png) and [volume](gallery/tests/baselines/volume.png). Each report uses illustrative data.
+
+## Bar and slice feedback
+
+With 1.1, pie, doughnut and polar slices meet by default. Active bars change color without a stripe. Mouse, touch and keyboard use the same presentation. Preview fades back to the selected mark when the pointer leaves. Switches below affect appearance, leaving the underlying hit targets, readouts and accessibility intact.
+
+```scheme
+(charts/chart :visits
+  (charts/bar-series "Visits" '(14 27 21 31))
+  (charts/hover-highlight .32)
+  (charts/bar-indicator 2 #x482391)
+  (charts/hover-animation .22 :ease-in-out))
+
+(charts/chart :food
+  (charts/pie "Meals" '(12 17 20))
+  (charts/slice-gap 0)
+  (charts/slice-expand 6)
+  (charts/slice-outline 0)
+  (charts/hover-highlight .15))
+```
+
+| Chart option | Default and limits |
+| --- | --- |
+| `hover-animation` | 0.16 seconds, `:ease-out`. Choose 0–5 seconds, optionally followed by `:linear`, `:ease-in`, `:ease-out` or `:ease-in-out`. Zero settles immediately. Reduced motion always wins. `(charts/animate :none)` also disables the default tween. |
+| `hover-highlight` | 0–1. Bars blend 0.28 toward the surface at rest, including gradient stops. Slices blend 0.18 toward white when active. Use zero to disable color changes. |
+| `bar-indicator`, `slice-outline` | Width 0–12 logical pixels, optionally followed by a 24-bit RGB color. Both are off at zero. |
+| `slice-gap` | 0–32 logical pixels at the rim. Use 3 for the old separation. Small wedges cap the gap. |
+| `slice-expand` | 0–24 logical pixels. Defaults to 5. The inner edge stays fixed. |
+
+The full effect applies during hover or press. A committed selection retains 60% emphasis. Exports use the settled selection. Set all visual widths and highlight to zero for a static chart with inspection.
 
 ## Scales and styling
 

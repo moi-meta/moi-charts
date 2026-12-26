@@ -1228,6 +1228,117 @@
         },
         "since": "0.6.0"
       },
+      "hover-animation": {
+        "summary": "Time reversible hover and selection changes on bars and sectors. Respects reduced motion. Defaults to 0.16 seconds with ease-out.",
+        "returns": "A chart option for charts/chart or charts/prepare.",
+        "example": "(@ .2 :ease-in-out)",
+        "signatures": [
+          [
+            "seconds"
+          ],
+          [
+            "seconds",
+            "easing"
+          ]
+        ],
+        "parameters": {
+          "seconds": {
+            "type": "number",
+            "description": "0 to 5 seconds. Zero changes immediately."
+          },
+          "easing": {
+            "type": "symbol",
+            "description": ":linear, :ease-in, :ease-out or :ease-in-out."
+          }
+        },
+        "since": "1.1.0"
+      },
+      "hover-highlight": {
+        "summary": "Set color contrast between resting and active bars or sectors. Works with gradient bars. Zero preserves the original colors.",
+        "returns": "A chart option for charts/chart or charts/prepare.",
+        "example": "(@ .24)",
+        "parameters": {
+          "amount": {
+            "type": "number",
+            "description": "0 to 1. Bars default to 0.28 toward the surface at rest and slices to 0.18 toward white when active."
+          }
+        },
+        "since": "1.1.0"
+      },
+      "bar-indicator": {
+        "summary": "Opt into an inset indicator on an inspected bar. Its width follows the hover animation. Hidden by default.",
+        "returns": "A chart option for charts/chart or charts/prepare.",
+        "example": "(@ 2 #x4228a8)",
+        "signatures": [
+          [
+            "width"
+          ],
+          [
+            "width",
+            "color"
+          ]
+        ],
+        "parameters": {
+          "width": {
+            "type": "number",
+            "description": "0 to 12 logical pixels. Use zero to hide."
+          },
+          "color": {
+            "type": "integer or #f",
+            "description": "24-bit RGB. Use #f for a contrast color based on the chart."
+          }
+        },
+        "since": "1.1.0"
+      },
+      "slice-gap": {
+        "summary": "Separate neighboring pie, doughnut and polar slices. The default is seamless. Tiny wedges cap the gap to keep their target.",
+        "returns": "A chart option for charts/chart or charts/prepare.",
+        "example": "(@ 3)",
+        "parameters": {
+          "width": {
+            "type": "number",
+            "description": "0 to 32 logical pixels at the outer radius. Zero keeps slices together."
+          }
+        },
+        "since": "1.1.0"
+      },
+      "slice-expand": {
+        "summary": "Grow the active slice radially while keeping its center and picking angles fixed. Defaults to five logical pixels.",
+        "returns": "A chart option for charts/chart or charts/prepare.",
+        "example": "(@ 6)",
+        "parameters": {
+          "width": {
+            "type": "number",
+            "description": "0 to 24 logical pixels. Zero disables growth."
+          }
+        },
+        "since": "1.1.0"
+      },
+      "slice-outline": {
+        "summary": "Draw an optional outer arc on the active slice of a pie, doughnut or polar area. Hidden by default.",
+        "returns": "A chart option for charts/chart or charts/prepare.",
+        "example": "(@ 1.5 #x725cff)",
+        "signatures": [
+          [
+            "width"
+          ],
+          [
+            "width",
+            "color"
+          ]
+        ],
+        "parameters": {
+          "width": {
+            "type": "number",
+            "description": "0 to 12 logical pixels. Zero disables the arc."
+          },
+          "color": {
+            "type": "integer or #f",
+            "description": "24-bit RGB. Use #f to follow the chart ink."
+          }
+        },
+        "since": "1.1.0"
+      },
       "animate": {
         "summary": "Animate legend visibility using a spring or tween. Up to 64 tracks support interrupted transitions and respect reduced motion.",
         "returns": "A chart option.",

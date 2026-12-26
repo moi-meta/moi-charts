@@ -2,6 +2,7 @@
   (open moi/test)
   moi/test/screen
   moi/view
+  moi/layout
   moi-charts:charts)
 
 ;; Sample stable interiors instead of comparing platform glyph rasterizers.
@@ -25,6 +26,21 @@
   (expect (< (green left 185) (green left 105) (green right 105) (green right 185)))
   (expect (> (green right 185) 235))
   (expect (< (green 8 185) 140)))
+
+;; Draw the same mounted tree at deterministic times, including an
+;; interrupted preview. Touch and keyboard share the same inspection layer.
+(defn frame [tree time]
+  (screen/screenshot
+    (view/paint-local [outer node w h] (view/spacer :stage)
+      (view/draw-frame! tree (layout/bounds 0 0 w h) time))
+    360 264 1 0 #f))
+(defn red [image x y] (bytevector-u8-ref image (* 4 (+ x (* 360 y)))))
+(defn regression-tree [series options]
+  (screen/mount
+    (apply charts/chart :test series
+      (charts/chart-theme (charts/palette #xffffff #x222222 #x555555 #x1100ff number->string))
+      (charts/grid-lines :none) options)
+    360 264))
 
 (test "Heatmap orientation, intensity and clipping at 1x and 2x"
   (for-each (fn [direction] (check-heat direction 1) (check-heat direction 2)) '(ltr rtl)))
@@ -72,3 +88,59 @@
   (def pixels (count (* 360 64) 0 0))
   (expect (> (car pixels) 500))
   (expect (> (cadr pixels) 50)))
+
+(test "Bar light changes over time, supports interruption and has no default stripe"
+  (def bars (charts/bar-series "N" '(5 5) (charts/color #x1100ff)))
+  (def tree (regression-tree bars (list (charts/hover-animation .2 :linear))))
+  (def base (frame tree 0))
+  (defn bar-x [img]
+    (find (fn [x] (< (red img x 161) 120)) (iota 360)))
+  (def left (bar-x base))
+  (def x (+ 11 left))
+  (screen/send! tree (list :hover x 161))
+  (def start (frame tree 0))
+  (def halfway (frame tree .1))
+  (expect (= (red start x 161) (red base x 161)))
+  (expect (< 17 (red halfway x 161) (red base x 161)))
+  (screen/send! tree '(hover 10 5))
+  (def reversed (frame tree 0))
+  (expect (= (red halfway x 161) (red reversed x 161)))
+  (def end (frame tree .2))
+  (expect (= (red end x 161) (red base x 161)))
+  (view/set-reduced-motion! tree #t)
+  (screen/send! tree (list :hover x 161))
+  (def settled (frame tree 0))
+  (expect (= (red settled x 161) 17 (red settled (+ left 4) 161)))
+  (def striped (regression-tree bars (list (charts/hover-animation 0) (charts/bar-indicator 3 #xff0000))))
+  (frame striped 0)
+  (screen/send! striped (list :hover x 161))
+  (expect (= 255 (red (frame striped 0) (+ left 4) 161))))
+
+(test "Seamless pie, opt-in gaps and reversible sector emphasis"
+  (def pie (charts/pie "Hours" '(1 1)))
+  (def options (list (charts/slice-colors '(#x0033ee #x0022cc)) (charts/hover-animation .2 :linear)))
+  (def tree (regression-tree pie options))
+  (def base (frame tree 0))
+  (expect (< (red base 180 104) 40))
+  (def split (regression-tree pie (cons (charts/slice-gap 12) options)))
+  (expect (> (red (frame split 0) 180 104) 220))
+  (screen/send! tree '(hover 230 160))
+  (frame tree 0)
+  (def middle (frame tree .1))
+  (def end (frame tree .2))
+  (expect (< (red base 230 160) (red middle 230 160) (red end 230 160)))
+  (expect (> (red base 278 160) (red end 278 160)))
+  (def quiet (regression-tree pie (append options (list (charts/hover-highlight 0) (charts/slice-expand 0)))))
+  (frame quiet 0)
+  (screen/send! quiet '(hover 230 160))
+  (def still (frame quiet .2))
+  (expect (= (red still 230 160) (red base 230 160)))
+  (expect (= (red still 278 160) (red base 278 160))))
+
+(test "Invalid hover options fail at declaration"
+  (expect-raises error? (charts/slice-gap -1))
+  (expect-raises error? (charts/bar-indicator 5 #xff000000))
+  (expect-raises error? (charts/slice-expand +inf.0))
+  (expect-raises error? (charts/slice-outline 15))
+  (expect-raises error? (charts/hover-animation .2 :invalid))
+  (expect-raises error? (charts/hover-highlight 1.1)))

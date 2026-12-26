@@ -14,7 +14,8 @@
           data-labels drawing interaction prepare inspect-sample
           select-sample locate rows snapshot candlesticks
           ohlc box-plot waterfall histogram heatmap
-          matrix-labels)
+          matrix-labels slice-gap slice-expand slice-outline bar-indicator
+          hover-animation hover-highlight)
   (import (chezscheme) (except (moi-charts scale) zoom) (prefix (moi theme) theme/)
           (prefix (moi canvas) canvas/) (prefix (moi layout) layout/)
           (prefix (moi view) view/) (prefix (moi motion) motion/))
@@ -858,6 +859,34 @@
   (define (curve mode) (one-of 'curve mode '(linear stepped monotone)))
   (define (axis-side side) (one-of 'axis-side side '(left right)))
   (define (orientation direction) (one-of 'orientation direction '(horizontal vertical)))
+  ;; Widths are logical pixels. Zero disables a visual effect independently
+  ;; of hit testing, accessible descriptions and selection events.
+  (define (dimension name v maximum)
+    (unless (and (finite-number? v) (<= 0 v maximum))
+      (error name "expected a finite value between zero and the limit" v maximum))
+    v)
+  (define (slice-gap width) (make-clause 'slice-gap (dimension 'slice-gap width 32)))
+  (define (slice-expand width) (make-clause 'slice-expand (dimension 'slice-expand width 24)))
+  (define (decoration name width rgb)
+    (unless (or (not rgb) (color? rgb)) (error name "expected RGB color or #f" rgb))
+    (make-clause name (cons (dimension name width 12) rgb)))
+  (define slice-outline
+    (case-lambda
+      [(width) (slice-outline width #f)]
+      [(width rgb) (decoration 'slice-outline width rgb)]))
+  (define bar-indicator
+    (case-lambda
+      [(width) (bar-indicator width #f)]
+      [(width rgb) (decoration 'bar-indicator width rgb)]))
+  (define (hover-highlight amount)
+    (make-clause 'hover-highlight (dimension 'hover-highlight amount 1)))
+  (define hover-animation
+    (case-lambda
+      [(seconds) (hover-animation seconds 'ease-out)]
+      [(seconds easing)
+       (unless (memq easing '(linear ease-in ease-out ease-in-out))
+         (error 'hover-animation "expected linear, ease-in, ease-out or ease-in-out" easing))
+       (make-clause 'hover-animation (cons (dimension 'hover-animation seconds 5) easing))]))
   (define (tooltip mode) (one-of 'tooltip mode '(nearest shared none)))
   ;; Declarative scales keep the caller's raw values and formatters separate
   ;; from the coordinates used by the marks. An axis fixes the window.
@@ -1297,7 +1326,8 @@
     (define layers (filter layer-spec? parts))
     (define raw (options-of 'chart
       '(title chart-theme labels slice-colors orientation tooltip animate selection legend
-              left right x-axis zoom categories tick-style grid-lines tooltip-view underlay overlay interaction)
+              left right x-axis zoom categories tick-style grid-lines tooltip-view underlay overlay interaction
+              slice-gap slice-expand slice-outline bar-indicator hover-animation hover-highlight)
       (remp layer-spec? parts)))
     (define opts
       (let ([categories (setting raw 'categories #f)])
@@ -1552,8 +1582,11 @@
     (define cx (* .5 w))
     (define cy (+ 55 (* .5 (- h 55))))
     (define radar? (eq? kind 'radar))
-    (define radius (max 1 (min (- (* .5 w) (if radar? 53 12))
-                                (- (* .5 (- h 55)) (if radar? 21 9)))))
+    (define clearance
+      (if radar? 0 (max 9 (+ 2 (setting (scene-opts sc) 'slice-expand 5)
+                                (car (setting (scene-opts sc) 'slice-outline '(0 . #f)))))))
+    (define radius (max 1 (min (- (* .5 w) (if radar? 53 (max 12 clearance)))
+                                (- (* .5 (- h 55)) (if radar? 21 clearance)))))
     (define row (car (scene-groups sc)))
     (define n (length row))
     (define turn (* 2 pi))
@@ -1618,7 +1651,7 @@
              (unless (null? ds)
                (let* ([d (car ds)] [span (* turn (/ (weight d) total))]
                       [end (+ start (* dir span))]
-                      [gap (if (>= span (- turn .00001)) 0 (min (* span .12) (/ 1.5 radius)))]
+                      [gap (if (>= span (- turn .00001)) 0 (min (* span .12) (/ (setting opts 'slice-gap 0) (* 2 radius))))]
                       [r (if (eq? kind 'polar) (* radius (/ (data-y d) high)) radius)])
                  (when (and (> r hole) (> span .000001))
                    (visit d 'sector cx cy hole r (+ (min start end) gap) (- (max start end) gap)))
@@ -1967,13 +2000,89 @@
              (format "~a   O~a H~a L~a C~a" (label-for sc d) (tick-text (caddr p))
                (tick-text (list-ref p 3)) (tick-text (list-ref p 4)) (tick-text (cadr p)))]
             [else (describe sc d)]))))
+  ;; Keep presentation tracks outside the immutable chart and its snapshots.
+  ;; Reconciliation retains node IDs. Sweep departed IDs when the mount changes.
+  (define hover-trees (make-thread-parameter #f))
+  (define (hover-state tree node)
+    (unless (hover-trees) (hover-trees (make-ephemeron-eq-hashtable)))
+    (let* ([cache (hover-trees)] [nodes (view/nodes tree)]
+           [bucket (or (hashtable-ref cache tree #f)
+                       (let ([v (cons nodes (make-eqv-hashtable))])
+                         (hashtable-set! cache tree v) v))]
+           [states (cdr bucket)] [id (view/node-id node)])
+      (unless (eq? nodes (car bucket))
+        (set-car! bucket nodes)
+        (let ([alive (make-eqv-hashtable)])
+          (for-each (lambda (n) (hashtable-set! alive (view/node-id n) #t)) nodes)
+          (vector-for-each (lambda (i)
+            (unless (hashtable-contains? alive i) (hashtable-delete! states i)))
+            (hashtable-keys states))))
+      (or (hashtable-ref states id #f)
+          (let ([v (vector 'initial '() '() #f)])
+            (hashtable-set! states id v) v))))
+  (define (blend-levels previous key target t)
+    (define old (and key (assoc key previous)))
+    (let ([fading (filter-map-levels previous key (- 1 t))])
+      (if key (cons (cons key (+ (* target t) (* (- 1 t) (if old (cdr old) 0)))) fading)
+          fading)))
+  (define (filter-map-levels levels key factor)
+    (let loop ([ls levels] [n 0])
+      (cond [(or (null? ls) (>= n 12)) '()]
+            [(or (equal? key (caar ls)) (< (* factor (cdar ls)) .002))
+             (loop (cdr ls) n)]
+            [else (cons (cons (caar ls) (* factor (cdar ls))) (loop (cdr ls) (+ n 1)))])))
+  (define (hover-levels state key target spec clock)
+    (define goal (cons key target))
+    (define (settle!)
+      (let ([end (if key (list goal) '())])
+        (vector-set! state 0 goal)
+        (vector-set! state 1 '())
+        (vector-set! state 2 end)
+        (vector-set! state 3 #f)
+        end))
+    (cond
+      [(or (not spec) (zero? (car spec)) (eq? (vector-ref state 0) 'initial)) (settle!)]
+      [else
+       (unless (equal? goal (vector-ref state 0))
+         (vector-set! state 0 goal)
+         (vector-set! state 1 (vector-ref state 2))
+         (vector-set! state 3 (gensym "hover")))
+       (let* ([id (vector-ref state 3)] [time (and id (clock id))])
+         (cond [(not id) (vector-ref state 2)]
+               [(or (not time) (>= time (car spec))) (settle!)]
+               [else
+                (let* ([p (clamp (/ time (car spec)) 0 1)]
+                       [t (case (cdr spec)
+                            [(ease-in) (* p p)]
+                            [(ease-out) (- 1 (* (- 1 p) (- 1 p)))]
+                            [(ease-in-out) (* p p (- 3 (* 2 p)))]
+                            [else p])]
+                       [levels (blend-levels (vector-ref state 1) key target t)])
+                  (vector-set! state 2 levels)
+                  levels)]))]))
+  (define (highlight-key d) (cons (data-name d) (observation-index d)))
   (define (draw-scene sc tree node w h selected)
     (define style (scene-style sc))
     (define ink (colors-ink style))
     (define surface (colors-surface style))
     (define pointer (and tree (view/local-pointer tree node)))
-    (define active (or (and pointer (hit sc node w h (car pointer) (cadr pointer))) selected))
+    (define preview (and pointer (hit sc node w h (car pointer) (cadr pointer))))
+    (define active (or preview selected))
     (define opts (scene-opts sc))
+    (define (responsive? d) (and d (memq (kind-of d) '(bar pie doughnut polar))))
+    (define key (and (responsive? active) (or preview (setting opts 'selection #f))
+                     (highlight-key active)))
+    (define levels
+      (cond [(not tree) (if key (list (cons key .6)) '())]
+            [(exists (lambda (s) (memq (layer-spec-kind s) '(bar pie doughnut polar))) (scene-layers sc))
+             (hover-levels (hover-state tree node) key (if preview 1 .6)
+               (and (not (view/reduced-motion? tree))
+                    (setting opts 'hover-animation
+                      (and (not (eq? (setting opts 'animate #f) 'none)) '(.16 . ease-out))))
+               view/animation-time)]
+            [else '()]))
+    (define (strength d)
+      (cond [(and (pair? levels) (assoc (highlight-key d) levels)) => cdr] [else 0]))
     (define name (setting opts 'title (layer-spec-name (car (scene-layers sc)))))
     (define (mark d shape x y r size start end)
       (define s (observation-series d))
@@ -2006,18 +2115,36 @@
         (scoped ([opacity alpha])
           (case shape
             [(sector)
-             (let* ([edge (if current? (+ size 4) size)]
-                    [inner (if (and current? (> r 0)) (max .01 (- r 2)) r)])
-               (paint-sector x y inner edge start end paint)
-               (when current? (draw-arc x y (+ edge 3) start end 1.5 ink 'butt)))]
+             (let* ([a (strength d)] [edge (+ size (* a (setting opts 'slice-expand 5)))]
+                    [outline (setting opts 'slice-outline '(0 . #f))]
+                    [width (* a (car outline))]
+                    [color (mix paint #xffffff (* a (setting opts 'hover-highlight .18)))])
+               ;; Adjacent antialiased edges otherwise leave a hairline of
+               ;; background on fractional pixels. Keep exact picking angles.
+               (let ([seam (if (and (zero? (setting opts 'slice-gap 0))
+                                    (not (eq? (scene-kind sc) 'polar))
+                                    (< (- end start) (- (* 2 pi) .001)))
+                               (min (/ .6 (max 1 size)) (* .08 (- end start))
+                                    (* .25 (- (* 2 pi) (- end start)))) 0)])
+                 (paint-sector x y r edge (- start seam) (+ end seam) color))
+               (when (> width .01)
+                 (draw-arc x y (+ edge (* .5 width)) start end width (or (cdr outline) ink) 'butt)))]
             [(rect)
-             (tile x y (max .8 r) (max .8 size) 5
-                   (or (series-fill (observation-series d) (scene-horizontal? sc))
-                       (if current? paint (mix surface paint .72))))
-             (when (and current? (> (min r size) 6))
-               (if (scene-horizontal? sc)
-                   (tile (+ x 3) (+ y 3) (- r 6) 2 1 (mix ink paint .5))
-                   (tile (+ x 3) (+ y 3) 2 (- size 6) 1 (mix ink paint .5))))]
+             (let* ([a (strength d)] [amount (setting opts 'hover-highlight .28)]
+                    [guide (setting opts 'bar-indicator '(0 . #f))]
+                    [width (min (* a (car guide)) (- (min r size) 6))]
+                    [gradient (series-style (observation-series d) 'gradient #f)]
+                    [shade (lambda (c) (mix c surface (* amount (- 1 a))))])
+               (tile x y (max .8 r) (max .8 size) 5
+                     (if gradient
+                         (draw-gradient (if (scene-horizontal? sc) 'horizontal 'vertical)
+                           (shade (car gradient)) (shade (cdr gradient)))
+                         (shade paint)))
+               (when (> width .01)
+                 (let ([color (or (cdr guide) (mix ink paint .5))])
+                   (if (scene-horizontal? sc)
+                       (tile (+ x 3) (+ y 3) (- r 6) width (/ width 2) color)
+                       (tile (+ x 3) (+ y 3) width (- size 6) (/ width 2) color)))))]
             [else
              (when current? (dot x y (+ r 4) ink) (dot x y (+ r 2.5) surface))
              (if (eq? 'bubble (layer-spec-kind (observation-series d)))

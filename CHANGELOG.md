@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Close default gaps between slices and remove the default bar stripe. Configure gap, expansion, outline and the inset bar indicator independently.
+- Animate bar and sector emphasis on hover, press, selection and exit. Customize highlight, timing and easing, or disable motion. Preserve picking, keyboard access, reduced motion and settled exports.
+
 ## 1.0.0
 
 - Stabilize the [public API](README.md#using-1x) for SDK 2.7 through the rest of the 2.x line. Include all 100 exported names in the shared editor contract, including the main library’s re-export of `series`.
