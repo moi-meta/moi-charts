@@ -186,8 +186,8 @@
   (for-each (fn [id name]
       (let [report (reduce initial (list :report id))]
         (render name report 1120 794 1)
-        (render (string-append name "-phone") (reduce report '(mode)) 320 1100 1)))
-    (iota 6) '("nutrition" "fitness" "pace" "recovery" "zones" "volume")))
+        (render (string-append name "-phone") (reduce report '(mode)) 320 1240 1)))
+    (iota 9) '("nutrition" "fitness" "pace" "recovery" "zones" "volume" "ranges" "stats" "balance")))
 
 (test "Volume displays real months and the custom effort readout follows keyboard selection"
   (def box (layout/bounds 0 0 1120 794))
@@ -225,3 +225,14 @@
       (do ([i 0 (+ i 1)]) ((= i 3))
         (let* [start (real-time) bytes (output/png image)]
           (printf "PNG 960x540 ~a ms ~a output bytes~n" (- (real-time) start) (bytevector-length bytes)))))))
+
+(test "Every specialized report exports with real geometry and original data"
+  (for-each (fn [id]
+      (let [s (reduce initial (list :report id))]
+        (for-each (fn [key]
+            (expect (pair? (export-data s key :csv)))
+            (expect (contains-text? (output/svg (export-data s key :svg)) "clipPath")))
+          '(primary secondary))))
+    '(6 7 8))
+  (expect (length (export-data (reduce initial '(report 7)) :primary :csv)) => 27)
+  (expect (length (export-data (reduce initial '(report 8)) :primary :csv)) => 42))
