@@ -1,0 +1,53 @@
+name: charts desktop checks
+description: Exercise package-specific charts behavior in the shared desktop workflow.
+runs:
+  using: composite
+  steps:
+    - name: Check public signatures and rasterized chart regions
+      shell: bash
+      working-directory: sdk
+      run: |
+        chez="$HOME/.moi/sdk/csv10.4.1/$MACHINE"
+        (cd ../package && SCHEMEHEAPDIRS="$chez/boot/$MACHINE" "$chez/bin/$MACHINE/scheme" --libdirs "src:../sdk/scheme" --script tests/contract.ss)
+        ./moi publish ../package --output "$RUNNER_TEMP/packed"
+        cp -R ../package/tests/interaction "$RUNNER_TEMP/interaction"
+        ./moi add "$RUNNER_TEMP"/packed/moi-charts-*.zip --project "$RUNNER_TEMP/interaction"
+        if [ "$RUNNER_OS" = Linux ]; then
+          dbus-run-session -- xvfb-run -a ./moi test "$RUNNER_TEMP/interaction" --screenshots
+        else
+          ./moi test "$RUNNER_TEMP/interaction" --screenshots
+        fi
+    - name: Inspect a Linux release with Orca on an isolated display
+      if: runner.os == 'Linux'
+      shell: bash
+      working-directory: sdk
+      run: |
+        sudo apt-get install -y --no-install-recommends orca
+        ./moi build "$RUNNER_TEMP/interaction" --target linux --release
+        mkdir "$RUNNER_TEMP/guide"
+        tar -xzf build/release/org.moi.probe.chartguide/ChartGuide-*-linux-x64.tar.gz -C "$RUNNER_TEMP/guide"
+        export SCHEMEHEAPDIRS="$HOME/.moi/sdk/csv10.4.1/ta6le/boot/ta6le"
+        export SCHEME="$HOME/.moi/sdk/csv10.4.1/ta6le/bin/ta6le/scheme"
+        export READER_TEST="$PWD/../package/tests/reader.ss"
+        export LC_ALL=C.UTF-8 GDK_BACKEND=x11 SDL_VIDEODRIVER=x11
+        cd "$RUNNER_TEMP"
+        timeout 420s dbus-run-session -- xvfb-run -a sh -es <<'READER'
+        orca --debug-file="$PWD/orca.log" -d braille -d speech >startup.log 2>&1 &
+        reader=$!
+        sleep 4
+        (cd guide && exec ./ChartGuide) >chart.log 2>&1 &
+        app=$!
+        trap 'kill "$app" "$reader" 2>/dev/null || true' EXIT
+        timeout 15s xdotool search --sync --onlyvisible --name ChartGuide windowfocus --sync
+        sleep 2
+        for key in Tab Right Tab space Tab space; do
+          xdotool key "$key"
+          sleep 1
+        done
+        # Orca buffers its event log. Finish the isolated session before reading.
+        kill "$app" "$reader"
+        wait "$reader" || true
+        wait "$app" || true
+        trap - EXIT
+        "$SCHEME" --script "$READER_TEST"
+        READER
